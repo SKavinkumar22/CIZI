@@ -263,7 +263,7 @@ private fun MainActivity.executeConfirmedPlanCommand(command: PlanCommand, sessi
     model.withPlan({
         val snapshot=load()
         when(command) {
-            is PlanCommand.DeleteTask -> snapshot.tasks.filter { it.startDate==command.date && it.title.contains(command.query,true) }
+            is PlanCommand.DeleteTask -> snapshot.tasks.filter { (command.date == null || it.startDate==command.date) && it.title.contains(command.query,true) }
             is PlanCommand.CancelAlarm -> snapshot.alarms.filter { it.label.contains(command.query,true) }
             else -> emptyList<Any>()
         }

@@ -31,7 +31,13 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
     var alarmId = 0L
     var reminderId = 0L
     var memorySubject = ""
+    var futureTaskTitle = ""
     val apiCountsBefore = intArrayOf(0, 0)
+    PlanRepository(app).use { repo ->
+        repo.load().tasks.filter {
+            it.title == "UAT phrase study" || (it.title.startsWith("RC1_probe_") && it.title.endsWith(" future"))
+        }.forEach { repo.deleteTask(it.id) }
+    }
     try {
         runOnMainSync { activity.state.selectConversationMode(false) }
         apiCountsBefore[0] = activity.model.aiConfig.requestCount
@@ -89,7 +95,7 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
                 "Conversation did not finish the synthetic message: ${message.take(50)}"
             }
         }
-        fun storedTask() = PlanRepository(app).use { repo -> repo.load().tasks.firstOrNull { it.title == title } }
+        fun storedTask(query: String = title) = PlanRepository(app).use { repo -> repo.load().tasks.firstOrNull { it.title == query } }
         fun waitUntil(timeout: Long = 8000, predicate: () -> Boolean): Boolean = await(timeout, predicate)
 
         send("add task $title today at 11:57pm")
@@ -127,6 +133,38 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
         }
         check(activity.state.messages.lastOrNull { !it.mine }?.text?.contains("Deleted $title") == true)
         check(activity.model.planConfirmation.resolve("confirm") == com.cizi.assistant.domain.DestructiveConfirmation.Resolution.None)
+
+        futureTaskTitle = "$title future"
+        val futureDate = java.time.LocalDate.now().plusDays(1)
+        val futureMinute = PlanRepository(app).use { repo ->
+            val occupied = repo.load().tasks.filter { it.startDate == futureDate }.map { it.minute }.toSet()
+            (0 until 1440).first { it !in occupied }
+        }
+        val futureTime = java.time.LocalTime.of(futureMinute / 60, futureMinute % 60)
+            .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US))
+        val futureCommand = "Add a task to $futureTaskTitle on $futureDate at $futureTime"
+        val parsedFutureCommand = com.cizi.assistant.domain.PlanCommandParser.parse(futureCommand, java.time.LocalDate.now())
+        send(futureCommand)
+        check(waitUntil { storedTask(futureTaskTitle)?.startDate == futureDate && storedTask(futureTaskTitle)?.minute == futureMinute }) {
+            "Natural Conversation task did not persist: parsed=" + parsedFutureCommand +
+                ", expected=" + futureDate + "/" + futureMinute +
+                ", found=" + PlanRepository(app).use { repo -> repo.load().tasks.filter { it.title.contains(title) } } +
+                ", reply=" + activity.state.messages.lastOrNull { !it.mine }?.text
+        }
+        val beforeInvalidDate = PlanRepository(app).use { it.load().tasks }
+        send("Add a task to invalid date probe on 2026-99-99 at 9 AM")
+        check(activity.state.messages.lastOrNull { !it.mine }?.text?.contains("clarify",true) == true &&
+            PlanRepository(app).use { it.load().tasks } == beforeInvalidDate) {
+            "Invalid date was not clarified without changing persisted planner state"
+        }
+        send("delete task $futureTaskTitle")
+        check(waitUntil(3000) { activity.model.planConfirmation.hasPending() }) {
+            "Date-less future-task delete did not ask confirmation"
+        }
+        send("confirm")
+        check(waitUntil { storedTask(futureTaskTitle) == null && activity.state.allPlannedTasks().none { it.title == futureTaskTitle } }) {
+            "Confirmed date-less delete did not find the future task or refresh state"
+        }
 
         send("set alarm $title at 11:57pm")
         check(await(8000) { PlanRepository(app).use { repo -> repo.load().alarms.any { it.label == title } } && activity.state.alarms.any { it.label == title } }) {
@@ -205,7 +243,10 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
             PlanRepository(app).use { it.deleteAlarm(alarmId) }
             com.cizi.assistant.alerts.AlertScheduler.cancel(app, "alarm", alarmId)
         }
-        PlanRepository(app).use { repo -> repo.load().tasks.filter { it.title == title }.forEach { repo.deleteTask(it.id) } }
+        PlanRepository(app).use { repo ->
+            repo.load().tasks.filter { it.title == title || (futureTaskTitle.isNotBlank() && it.title == futureTaskTitle) }
+                .forEach { repo.deleteTask(it.id) }
+        }
         GmailBriefingScheduler.setEnabled(app, scheduleWasEnabled)
         runOnMainSync { activity.finish() }
         waitForIdleSync()

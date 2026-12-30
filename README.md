@@ -64,45 +64,40 @@ The checked build is a **debug-signed APK**, not a production-signed package. Th
 
 ```powershell
 .\gradlew.bat -I gradle\phase9-output.init.gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest --rerun-tasks --offline --console=plain
-adb install -r .\dist\CIZI-V1.0-RC1-debug.apk
+adb install -r "$env:TEMP\cizi-phase9-release-app\outputs\apk\debug\app-debug.apk"
 ```
 
 `adb install -r` updates the compatible application without clearing its app data. For development, use the installed JDK 17 and Android SDK; the Android SDK licenses must be accepted by the developer through the official SDK tools. Do not commit `local.properties` or SDK paths.
 
-## Verification recorded for this RC
+## Publication-variant verification — 2026-12-30
 
-- Fresh Gradle run: **97 JVM tests passed; 0 failures, 0 errors, 0 skipped**. `compileDebugKotlin`, `assembleDebug`, `assembleDebugAndroidTest`, and `lintDebug` succeeded. Lint reported **40 warnings and 0 errors**.
-- OPPO A33 (Android 10/API 29): app and test APK installed with `adb install -r`. The custom device runner passed checks for primary navigation, mock Gmail schedule toggles, an isolated scheduled mock notification and duplicate suppression, Local Only, task create/list/complete, destructive confirmation/cancellation, alarm persistence/cancellation, Conversation memory create/read/delete, preparation reminder scheduling, and state refresh. Synthetic records were cleaned and test settings restored.
-- The runner directly tested scheduler restoration routines. **No device reboot was performed**, so boot-time delivery remains unverified.
-- Latest app APK: `dist/CIZI-V1.0-RC1-debug.apk` (**6,453,064 bytes**, SHA-256 `5470B35EE1D741BD2E3E62F40F03AD2A90A867A3B894C9DAFFB3AC7FE514C3A1`). Alignment and Android APK Signature Scheme v2 verification passed. A debug signature is not a production signature.
-- Previously measured process-cold starts were 1,017–1,190 ms (median 1,054 ms); foreground PSS was 60,551 KiB. A controlled 60-tab navigation sample measured 146 janky frames of 1,792 (8.15%), above the 5% target. These are device samples, not guarantees. No 15-minute sustained battery/thermal run was completed.
-- Automated notification completion does not prove that audio was physically audible. No human voice-quality, microphone accuracy, or real Gmail acceptance is claimed by this RC test run.
+- The clean neutral-package source variant (`com.cizi.assistant`) ran a forced Gradle pass: **106 JVM tests passed; 0 failures, 0 errors, 0 skipped**. `lintDebug`, `assembleDebug`, and `assembleDebugAndroidTest` succeeded; lint reported 40 findings.
+- Debug APK: 6,448,881 bytes, SHA-256 `9A2AD365E6CBFC4FE86558ED511D6316A0929B75EA6ED6D32CF176A97199E581`. `zipalign` and `apksigner verify` passed. The APK is debug-signed and was not committed or installed over the personal app.
+- The neutral-package instrumentation APK compiled. Physical acceptance is not claimed for this separate package.
+- The source changes cover natural task wording, safe future-task deletion after confirmation, invalid-date clarification, and corresponding unit/device regression cases. The published `phase-10-rc1` checkpoint remains preserved; a local `phase-10-rc2` descendant is prepared. No remote push was made.
 
 ### Device instrumentation command
 
-With an authorized Android device connected and USB debugging enabled:
+With a device authorized and USB debugging enabled, build/install the neutral package separately and invoke its custom runner:
 
 ```powershell
-adb install -r .\dist\CIZI-V1.0-RC1-debug.apk
+adb install -r "$env:TEMP\cizi-phase9-release-app\outputs\apk\debug\app-debug.apk"
 adb install -r "$env:TEMP\cizi-phase9-release-app\outputs\apk\androidTest\debug\app-debug-androidTest.apk"
 adb shell am instrument -w -r com.cizi.assistant.test/com.cizi.assistant.memory.MemoryDeviceChecks
 ```
-
-When Gradle's connected test task cannot resolve an uncached offline UTP host artifact, the final instrumentation APK can be installed and run directly with the command above. Do not spoof protected Android broadcasts; invoke the app's restoration routine in isolated tests.
-
 ## Known limitations and release work
 
 - Live Gmail requires enabling the Gmail API, configuring OAuth consent and an Android OAuth client for the package/signing certificate, then adding a user-authorized `gmail.readonly` flow and protected token lifecycle. Windows desktop OAuth files/tokens are not reused.
 - Briefings use Android inexact scheduling and may be deferred by Doze, permission state or ColorOS background restrictions. Exact alarms and notifications are subject to OS policy. Physical reboot recovery and long-duration delivery remain to be checked.
 - Offline speech recognition is not verified across installed recognition services. English/Tamil transcription accuracy and microphone permission/cancellation acceptance remain device/user-dependent. TTS callbacks describe software state, not physical audibility.
-- Navigation's 8.15% jank sample exceeds target. Memory list performance, offscreen animation suspension, prolonged battery/thermal behavior and ColorOS background execution need further measurement.
+- The related primary-app navigation sample measured 6.25% jank, above the 5% target. Memory list performance, offscreen animation suspension, prolonged battery/thermal behavior and ColorOS background execution need further measurement.
 - The Gemini SDK/service terms and network privacy controls require review before sensitive use. No automated heuristic can guarantee detection of every sensitive memory instruction.
 - Release signing still needs an owner-created production keystore and secure CI/local secret handling. The current APK is debug-signed.
 - No project license is assigned. Review the licenses of Android Gradle Plugin, Kotlin, AndroidX Activity and JUnit before redistributing.
 
 ## Repository publication
 
-The intended GitHub visibility is **private**. The linked GitHub connector cannot create repositories and no authenticated Git remote is configured in this local checkout. Publication therefore remains blocked until an empty private `CIZI` repository is created under the intended account and a secure Git authentication method is configured. Do not paste tokens into chat. No source, APK, screenshots, or history has been pushed.
+The repository remote is the owner-created private GitHub remote. The sanitized snapshot keeps an independent local history. RC1 remains preserved; the corrected RC2 commit and tag are local only. No push was made. Do not paste tokens into chat; publish with normal authenticated Git commands after reviewing this snapshot.
 
 The README intentionally omits screenshots from the personal device: its available capture included a personal home-screen wallpaper and status area. Add new screenshots only from synthetic app data and after checking the complete image for personal information.
 

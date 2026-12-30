@@ -76,8 +76,8 @@ class VoiceTest {
     }
 
     @Test fun pronunciationOnlyChangesWholeNameInSpeechAndAllowsLiteralReplacement() {
-        val original = "Hi SampleUser! Kavindra, நண்பரே, and SampleUser."
-        assertEquals("Hi நண்பரே! Kavindra, நண்பரே, and நண்பரே.",
+        val original = "Hi SampleUser! SyntheticPerson, நண்பரே, and SampleUser."
+        assertEquals("Hi நண்பரே! SyntheticPerson, நண்பரே, and நண்பரே.",
             VoicePolicy.pronunciation(original,"SampleUser","நண்பரே"))
         assertEquals(original,VoicePolicy.pronunciation(original,"SampleUser",""))
         assertEquals("Hi $1!",VoicePolicy.pronunciation("Hi SampleUser!","SampleUser","$1"))
