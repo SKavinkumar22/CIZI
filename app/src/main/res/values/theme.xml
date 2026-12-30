@@ -1,0 +1,27 @@
+<resources>
+    <color name="launch">#050505</color>
+    <color name="accent">#AAB9FF</color>
+    <color name="velvet">#101012</color>
+    <color name="ivory">#F2F2F4</color>
+    <color name="berry">#344BAF</color>
+    <color name="gold">#9A9AA5</color>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/launch</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+    <style name="ClassicDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorBackground">@color/velvet</item>
+        <item name="android:textColorPrimary">@color/ivory</item>
+        <item name="android:colorControlActivated">@color/accent</item>
+    </style>
+    <style name="IvoryDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/berry</item>
+        <item name="android:colorBackground">@color/ivory</item>
+        <item name="android:textColorPrimary">@color/launch</item>
+        <item name="android:colorControlActivated">@color/berry</item>
+    </style>
+    <string name="app_name" translatable="false">CIZI</string>
+</resources>

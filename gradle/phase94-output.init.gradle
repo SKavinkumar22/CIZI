@@ -1,0 +1,6 @@
+// Optional build-output redirection for workspaces where OneDrive locks old app/build outputs.
+gradle.beforeProject { project ->
+    project.layout.buildDirectory.set(
+        new File(project.rootProject.projectDir, '.phase96-final-build/' + project.name)
+    )
+}

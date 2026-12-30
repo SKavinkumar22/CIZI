@@ -1,0 +1,7 @@
+// Keep generated files outside OneDrive to avoid resource-merger file locks.
+// The APK can be copied into dist/ after all checks pass; dist APKs are Git-ignored.
+gradle.beforeProject { project ->
+    project.layout.buildDirectory.set(
+        new File(System.getProperty('java.io.tmpdir'), 'cizi-phase9-release-' + project.name)
+    )
+}
