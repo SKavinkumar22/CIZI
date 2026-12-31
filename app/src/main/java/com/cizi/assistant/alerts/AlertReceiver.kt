@@ -21,17 +21,28 @@ class AlertReceiver : BroadcastReceiver() {
         val kind=intent.getStringExtra("kind") ?: return
         val id=intent.getLongExtra("id",0)
         val due=intent.getLongExtra("due",0)
-        if(kind !in setOf("task","alarm") || id<=0 || due<=0) return
+        if (kind !in setOf("task", "alarm") || id <= 0 || due <= 0) return
+        val userUnlocked = if (Build.VERSION.SDK_INT >= 24)
+            context.getSystemService(android.os.UserManager::class.java)?.isUserUnlocked != false else true
+        if (!userUnlocked) {
+            val store = LockedBootScheduleStore(context)
+            if (!store.claim(kind, id, due)) return
+            // Labels remain in credential-encrypted storage; use a generic lock-screen safe alert.
+            notify(context, kind, id, if (kind == "alarm") "A CIZI alarm is due." else "A CIZI activity reminder is due.")
+            AlertScheduler.restoreLockedBoot(context)
+            return
+        }
         val pending=goAsync()
         Thread({
             try {
+                val previousSchedules = LockedBootScheduleStore(context).all()
                 PlanRepository(context).use { repo ->
                     val snapshot=repo.load()
                     val task=snapshot.tasks.firstOrNull { kind=="task" && it.id==id }
                     val alarm=snapshot.alarms.firstOrNull { kind=="alarm" && it.id==id }
                     val expected=task?.let { AlertScheduler.nextTask(it,due-60_000L,snapshot.completed) }
                         ?: alarm?.let { AlertScheduler.nextAlarm(it,due-60_000L) }
-                    if(expected==due && repo.claimDelivery(kind,id,due)) {
+                    if(canNotify(context) && expected==due && repo.claimDelivery(kind,id,due)) {
                         val label=task?.title ?: alarm?.label ?: return@use
                         notify(context,kind,id,label)
                         if(alarm != null && alarm.repeatDays==0) {
@@ -41,10 +52,13 @@ class AlertReceiver : BroadcastReceiver() {
                         else if(task != null) AlertScheduler.task(context,task,snapshot.completed)
                     }
                 }
-            } catch (_: Exception) { /* The next app launch can restore future schedules. */ }
+            } catch (error: Exception) { android.util.Log.e("CiziAlertDelivery", "Delivery failed (${error.javaClass.simpleName})") }
             finally { pending.finish() }
         },"cizi-alert").start()
     }
+
+    private fun canNotify(context: Context): Boolean = Build.VERSION.SDK_INT < 33 ||
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private fun notify(context: Context, kind: String, id: Long, label: String) {
         if(Build.VERSION.SDK_INT>=33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -72,16 +86,33 @@ class AlertReceiver : BroadcastReceiver() {
 
 class AlertRestoreReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if(intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_MY_PACKAGE_REPLACED,
+        if (intent.action == Intent.ACTION_LOCKED_BOOT_COMPLETED) {
+            AlertScheduler.restoreLockedBoot(context)
+            return
+        }
+        if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
                 "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED")) return
-        val pending=goAsync()
+        val pending = goAsync()
         Thread({
-            try { PlanRepository(context).use {
-                val plan=it.load()
-                AlertScheduler.restore(context,plan.tasks,plan.alarms,plan.completed)
-                com.cizi.assistant.gmail.GmailBriefingScheduler.restore(context)
-            } } catch (_: Exception) { /* No personal data is logged. */ }
+            try {
+                val previousSchedules = LockedBootScheduleStore(context).all()
+                PlanRepository(context).use { repo ->
+                    var plan = repo.load()
+                    val delivered = LockedBootScheduleStore(context).consumeDelivered()
+                    delivered.filter { it.kind == "alarm" }.forEach { claim ->
+                        val alarm = plan.alarms.firstOrNull { it.id == claim.id }
+                        if (alarm != null && alarm.enabled && alarm.repeatDays == 0 && claim.due <= System.currentTimeMillis())
+                            repo.saveAlarm(alarm.copy(enabled = false))
+                    }
+                    plan = repo.load()
+                    AlertScheduler.restore(context, plan.tasks, plan.alarms, plan.completed)
+                    AlertScheduler.restoreMissedAfterBoot(context, plan.tasks, plan.alarms, plan.completed, previousSchedules)
+                    com.cizi.assistant.gmail.GmailBriefingScheduler.restore(context)
+                }
+            } catch (error: Exception) {
+                android.util.Log.e("CiziAlertRestore", "Boot restore failed (${error.javaClass.simpleName})")
+            }
             finally { pending.finish() }
-        },"cizi-restore").start()
+        }, "cizi-restore").start()
     }
 }

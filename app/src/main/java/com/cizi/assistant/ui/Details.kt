@@ -74,10 +74,15 @@ fun MainActivity.settings() {
     voiceSettings()
     heading(R.string.services)
     label(page,s(R.string.offline),14,sub,gap=6)
-    listOf(Screen.MAIL,Screen.TRAVEL,Screen.MEMORY,Screen.ANALYTICS,Screen.CHAT).forEach { link(it) }
+    listOf(Screen.MAIL,Screen.TRAVEL,Screen.WEATHER,Screen.MEMORY,Screen.ANALYTICS,Screen.CHAT).forEach { link(it) }
     heading(R.string.privacy)
     label(page,s(R.string.local),15,sub,gap=8)
     heading(R.string.storage)
+    label(page, s(R.string.backup_scope), 13, sub, gap = 6)
+    action(page, R.string.backup_create) { promptBackupCreate() }
+    action(page, R.string.backup_restore) {
+        choosePersonalBackupToRestore()
+    }
     label(page,s(R.string.demo_only),14,sub,gap=8)
     action(page,R.string.clear) {
         dialog().setMessage(R.string.confirm).setNegativeButton(R.string.cancel,null)
@@ -160,47 +165,78 @@ fun MainActivity.settings() {
 }
 
 fun MainActivity.gmailScreen() {
-    val samples = listOf(
-        MailItem("mock-1", "careers@example.test", "Interview invitation", "Please review the interview details and reply with your availability.", 0, true),
-        MailItem("mock-2", "jobs@example.test", "Weekly job alert", "A new set of roles is available for review.", 0, false),
-        MailItem("mock-3", "offers@example.test", "Weekend sale", "A sample promotional message.", 0, false)
-    )
-    val classified = samples.map(GmailPolicy::classify)
-    val summary = GmailPolicy.summarize(samples)
-    label(page, "SAMPLE EMAILS - MOCK DATA ONLY. No Gmail account is connected and no email was retrieved.",
-        14, sub, true, 8)
-    val counts = card(12)
-    label(counts, "Sample unread: ${summary.unreadCount}", 17, ink, true)
-    label(counts, "Important: ${summary.important}   Routine: ${summary.routine}   Promotions: ${summary.promotions}", 14, sub, gap = 8)
-    label(counts, "Pending action: ${summary.actions.firstOrNull() ?: "None"}", 14, accentColor, true, gap = 8)
-    classified.forEach { message ->
-        val item = card(10)
-        label(item, message.priority.name.lowercase().replaceFirstChar { it.uppercase() }, 12, accentColor, true)
-        label(item, message.item.subject, 17, ink, true, gap = 5)
-        label(item, "${message.item.sender} - synthetic", 13, sub, gap = 4)
-        label(item, message.item.snippet, 14, sub, gap = 5)
-        message.action?.let { label(item, "Action: $it", 14, amber, true, gap = 6) }
-    }
-    val settings = card(12)
-    label(settings, "Sample briefing schedule", 17, ink, true)
-    label(settings, "Opt in to local mock notifications at 7:00 AM, 2:00 PM and 9:00 PM. These contain no real email data.", 14, sub, gap = 6)
-    val enabled = getSharedPreferences(GmailBriefingScheduler.PREFS, android.content.Context.MODE_PRIVATE)
-        .getBoolean(GmailBriefingScheduler.ENABLED, false)
     val activity = this
-    val toggle = Switch(this).apply {
-        text = "Enable sample briefing notifications"
-        setTextColor(ink)
-        isChecked = enabled
-        minHeight = dp(48)
-        setOnCheckedChangeListener { _, checked ->
-            GmailBriefingScheduler.setEnabled(activity, checked)
-            if (checked) requestAlertPermissionIfNeeded()
+    heading(R.string.mail)
+    val linked = model.gmailVerified()
+    val inbox = model.gmailInbox
+    label(page, s(if (linked) R.string.gmail_linked else R.string.gmail_not_linked), 14,
+        if (linked) accentColor else amber, true, 8)
+    label(page, s(R.string.gmail_content_local), 13, sub, gap = 6)
+    if (!linked) {
+        val consent = card(10)
+        label(consent, s(R.string.gmail_no_data), 14, sub)
+        action(consent, R.string.gmail_connect, true, 8) {
+            dialog().setTitle(R.string.gmail_connect_title).setMessage(R.string.gmail_consent_body)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.gmail_connect) { _, _ -> fetchGmailInbox() }.show()
+        }
+    } else {
+        action(page, R.string.gmail_refresh, true, 8) { fetchGmailInbox() }
+        action(page, R.string.gmail_disconnect, false, 4) {
+            dialog().setTitle(R.string.gmail_disconnect).setMessage(R.string.gmail_disconnect_confirm)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.gmail_disconnect) { _, _ ->
+                    com.cizi.assistant.gmail.GmailAuthorization.revoke(activity) { result ->
+                        com.cizi.assistant.gmail.GmailBriefingScheduler.setEnabled(activity, false)
+                        model.clearGmailSession()
+                        if (state.screen == Screen.MAIL) render(true)
+                        result.exceptionOrNull()?.let {
+                            android.widget.Toast.makeText(activity, "Local Gmail access cleared. Google revocation could not be confirmed.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.show()
         }
     }
-    put(settings, toggle, gap = 8)
-    label(page, "Real Gmail remains unavailable until the user authorizes a read-only OAuth client. No network request is made by this screen.", 13, sub, gap = 10)
+    if (model.gmailBusy()) label(page, s(R.string.loading), 14, accentColor, gap = 8)
+    if (inbox != null) {
+        val summary = GmailPolicy.summarize(inbox.messages)
+        val counts = card(12)
+        label(counts, s(R.string.gmail_scanned, inbox.scannedCount), 15, ink, true)
+        label(counts, s(R.string.gmail_estimate, inbox.unreadEstimate), 13, sub, gap = 4)
+        label(counts, "Important: ${summary.important}   Routine: ${summary.routine}   Promotions: ${summary.promotions}", 14, sub, gap = 8)
+        label(counts, "Pending actions: ${summary.actions.size}", 14, accentColor, true, gap = 6)
+        summary.actions.take(8).forEach { label(counts, "• $it", 13, amber, gap = 3) }
+        inbox.messages.map(GmailPolicy::classify).forEach { item ->
+            val message = card(8)
+            label(message, item.priority.name.lowercase().replaceFirstChar { it.uppercase() }, 12, accentColor, true)
+            label(message, item.item.subject, 16, ink, true, gap = 4)
+            label(message, item.item.sender, 12, sub, gap = 3)
+            if (item.item.snippet.isNotBlank()) label(message, item.item.snippet, 13, sub, gap = 5)
+            item.action?.let { label(message, "Action: $it", 13, amber, true, gap = 5) }
+        }
+    } else if (linked) {
+        val empty = card(10)
+        label(empty, s(R.string.gmail_no_data), 14, sub)
+    }
+    val prefs = getSharedPreferences(GmailBriefingScheduler.PREFS, android.content.Context.MODE_PRIVATE)
+    val schedule = card(14)
+    label(schedule, s(R.string.gmail_briefing_title), 17, ink, true)
+    label(schedule, s(R.string.gmail_briefing_description), 13, sub, gap = 5)
+    val toggle = Switch(this).apply {
+        text = s(R.string.gmail_briefing_enable)
+        setTextColor(ink)
+        isChecked = prefs.getBoolean(GmailBriefingScheduler.ENABLED, false)
+        minHeight = dp(48)
+        isEnabled = linked
+        setOnCheckedChangeListener { _, checked ->
+            if (!GmailBriefingScheduler.setEnabled(activity, checked)) {
+                isChecked = false
+                android.widget.Toast.makeText(activity, R.string.gmail_connect_first, android.widget.Toast.LENGTH_LONG).show()
+            } else if (checked) requestAlertPermissionIfNeeded()
+        }
+    }
+    put(schedule, toggle, gap = 8)
 }
-
 private fun MainActivity.gmailScreenContext() = this
 
 fun MainActivity.detail(dest: Screen) {
@@ -466,6 +502,81 @@ fun MainActivity.conversation() {
                 }
                 DestructiveConfirmation.Resolution.None -> Unit
             }
+        }
+        val travelDestination = com.cizi.assistant.travel.TravelIntent.destination(text)
+        if (travelDestination != null) {
+            if (!state.submit(text, localMemory = true)) return
+            val travelPrefs = getSharedPreferences("cizi.travel.offline", android.content.Context.MODE_PRIVATE)
+            val travelKeys = com.cizi.assistant.security.EncryptedTravelCredentialStore(applicationContext)
+            val selectedOrigin = model.weatherLocation()
+            val origins = (model.savedWeatherPlaces() + listOfNotNull(selectedOrigin?.let {
+                com.cizi.assistant.weather.SavedWeatherPlace("Selected", it)
+            })).distinctBy { Triple(it.label, it.location.latitude, it.location.longitude) }
+            val preferredOrigin = origins.firstOrNull { it.label == travelPrefs.getString("origin_label", null) } ?: origins.firstOrNull()
+            val origin = preferredOrigin?.location
+            val allowed = travelPrefs.getBoolean("travel_external_allowed", false)
+            if (!allowed || !travelKeys.isConfigured()) {
+                state.finish("To calculate a real route, open Travel, review its provider disclosure, and enable live travel requests. No route was requested.")
+            } else if (origin == null) {
+                state.finish("Choose a manual route origin in Weather first. I did not access GPS or request a route.")
+            } else {
+                val selectedMode = runCatching { com.cizi.assistant.travel.TravelMode.valueOf(travelPrefs.getString("mode", "CAR") ?: "CAR") }
+                    .getOrDefault(com.cizi.assistant.travel.TravelMode.CAR)
+                val key = runCatching { travelKeys.load() }.getOrNull()
+                if (key == null) state.finish("The encrypted Geoapify key could not be read. No route was requested.")
+                else if (!model.withTravel({
+                    val client = com.cizi.assistant.travel.GeoapifyTravelClient(key)
+                    val matches = client.search(travelDestination)
+                    val exact = matches.filter { it.name.equals(travelDestination, true) || it.name.startsWith("$travelDestination,", true) }
+                    val chosen = exact.singleOrNull() ?: if (matches.size == 1) matches.single() else null
+                    if (chosen == null) throw com.cizi.assistant.travel.TravelProviderFailure("Several or no matching places were found. Choose the destination in Travel before calculating a route.")
+                    client.route(com.cizi.assistant.travel.TravelPlace(origin.name, origin.latitude, origin.longitude), chosen, selectedMode)
+                }) { result ->
+                    val reply = result.fold(
+                        onSuccess = { route -> "${String.format(java.util.Locale.US, "%.1f", route.distanceKm)} km, about ${route.durationMinutes} minutes by ${selectedMode.label.lowercase()}. This is a provider estimate without live traffic incidents. I have not saved a departure reminder."
+                        },
+                        onFailure = { it.message ?: "I could not calculate the route. Your plan is unchanged." }
+                    )
+                    modelState.finish(reply)
+                    speakAutomatically(reply)
+                    if (!isDestroyed && state === modelState && state.screen == Screen.CHAT) render()
+                }) state.finish("A travel request is already running. Please wait before trying again.")
+            }
+            if (!isDestroyed && state.screen == Screen.CHAT) render()
+            return
+        }
+        if (com.cizi.assistant.weather.WeatherIntent.matches(text)) {
+            if (!state.submit(text, localMemory=true)) return
+            val requestedPlace = com.cizi.assistant.weather.WeatherIntent.locationQuery(text)
+            val selected = model.weatherLocation()
+            val selectedBaseName = selected?.name?.substringBefore(",")?.trim()
+            val placeMatches = requestedPlace == null || selectedBaseName?.equals(requestedPlace, true) == true
+            if (!placeMatches && requestedPlace != null) {
+                state.finish("Your saved weather location is ${selected?.name ?: "not set"}. Open Weather to choose $requestedPlace before I answer; I won't guess or use GPS.")
+                render()
+                return
+            }
+            val snapshot = model.weatherSnapshot()
+            if (selected != null && model.weatherRequestsAllowed() && (snapshot == null || snapshot.isStale(System.currentTimeMillis()))) {
+                if (model.withWeather({ refresh() }) { result ->
+                    val answer = weatherConversationReply(result.getOrNull() ?: model.weatherSnapshot(), text) +
+                        if (result.isFailure && model.weatherSnapshot() != null) " I could not refresh, so this uses the saved forecast." else ""
+                    modelState.finish(answer)
+                    speakAutomatically(answer)
+                    if (!isDestroyed && state === modelState && state.screen == Screen.CHAT) render()
+                }) {
+                    if (!isDestroyed && state.screen == Screen.CHAT) render()
+                } else {
+                    val answer = weatherConversationReply(snapshot, text)
+                    state.finish(answer)
+                    render()
+                }
+            } else {
+                val answer = weatherConversationReply(snapshot, text)
+                state.finish(answer)
+                render()
+            }
+            return
         }
         val planCommand=PlanCommandParser.parse(text,java.time.LocalDate.now())
         if(planCommand !is PlanCommand.NotCommand) {

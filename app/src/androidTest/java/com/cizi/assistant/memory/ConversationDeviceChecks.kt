@@ -19,26 +19,44 @@ import com.cizi.assistant.gmail.GmailBriefingReceiver
 import com.cizi.assistant.gmail.GmailBriefingScheduler
 import com.cizi.assistant.planner.PlanRepository
 import com.cizi.assistant.ui.MainActivity
+import com.cizi.assistant.weather.AndroidWeatherStore
+import com.cizi.assistant.weather.WeatherJsonParser
+import com.cizi.assistant.weather.WeatherLocation
 import java.util.UUID
 
 /** Runs UI-level Conversation and mock-briefing checks with unique disposable records. */
 internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): String {
+    val weatherStore = AndroidWeatherStore(app)
+    val originalWeatherConsent = weatherStore.requestsAllowed()
+    val originalWeatherLocation = weatherStore.selectedLocation()
+    val originalWeatherSnapshot = weatherStore.snapshot()
+    val appearance = app.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+    val originalAppearance = appearance.all.toMap()
+    check(appearance.edit().putBoolean("ready", true).commit())
     val activity = startActivitySync(Intent(app, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val travelPrefs = app.getSharedPreferences("cizi.travel.offline", Context.MODE_PRIVATE)
+    val originalTravelValues = travelPrefs.all.toMap()
+    val originalTravelConsent = travelPrefs.getBoolean("travel_external_allowed", false)
     val prefs = app.getSharedPreferences(GmailBriefingScheduler.PREFS, Context.MODE_PRIVATE)
     val scheduleWasEnabled = prefs.getBoolean(GmailBriefingScheduler.ENABLED, false)
+    val gmailWasVerified = com.cizi.assistant.gmail.GmailAccountStore(app).isVerified()
     val title = "RC1_probe_" + UUID.randomUUID().toString().take(8)
     var alarmId = 0L
     var reminderId = 0L
     var memorySubject = ""
     var futureTaskTitle = ""
     val apiCountsBefore = intArrayOf(0, 0)
-    PlanRepository(app).use { repo ->
-        repo.load().tasks.filter {
-            it.title == "UAT phrase study" || (it.title.startsWith("RC1_probe_") && it.title.endsWith(" future"))
-        }.forEach { repo.deleteTask(it.id) }
-    }
     try {
+        val syntheticWeatherLocation = WeatherLocation("Synthetic Weather City", 12.9, 77.6, "Asia/Kolkata")
+        val today = java.time.LocalDate.now()
+        val dayTimes = (0..6).joinToString(",") { "\"${today.plusDays(it.toLong())}\"" }
+        val forecastJson = """{"current":{"time":"${today}T12:00","temperature_2m":37,"relative_humidity_2m":62,"precipitation":1.2,"weather_code":61,"wind_speed_10m":14},"hourly":{"time":["${today}T12:00"],"temperature_2m":[37],"relative_humidity_2m":[62],"precipitation_probability":[88],"weather_code":[61],"wind_speed_10m":[14]},"daily":{"time":[$dayTimes],"temperature_2m_max":[38,38,37,36,36,35,35],"temperature_2m_min":[28,28,27,27,26,26,26],"precipitation_probability_max":[90,88,70,60,50,40,30],"precipitation_sum":[8,7,5,3,2,1,0],"weather_code":[61,61,61,61,61,2,1],"wind_speed_10m_max":[18,18,16,15,14,12,10]}}"""
+        weatherStore.setRequestsAllowed(false)
+        travelPrefs.edit().putBoolean("travel_external_allowed", false).commit()
+        weatherStore.setSelectedLocation(syntheticWeatherLocation)
+        weatherStore.setSnapshot(WeatherJsonParser.parseForecast(forecastJson, syntheticWeatherLocation, System.currentTimeMillis() - 4 * 60 * 60 * 1000L))
+        runOnMainSync { activity.render(true) }
         runOnMainSync { activity.state.selectConversationMode(false) }
         apiCountsBefore[0] = activity.model.aiConfig.requestCount
         apiCountsBefore[1] = activity.model.aiConfig.successCount
@@ -48,19 +66,50 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
             return match
         }
         val screens = listOf(Screen.HOME, Screen.PLANNER, Screen.INSIGHTS, Screen.ALARMS,
-            Screen.SETTINGS, Screen.CHAT, Screen.MAIL, Screen.MEMORY, Screen.TRAVEL, Screen.ANALYTICS)
+            Screen.SETTINGS, Screen.CHAT, Screen.MAIL, Screen.MEMORY, Screen.TRAVEL, Screen.ANALYTICS, Screen.WEATHER)
         for (screen in screens) {
             runOnMainSync { activity.open(screen) }
             waitForIdleSync()
             check(activity.state.screen == screen) { "Screen navigation failed: $screen" }
+            if (screen == Screen.HOME || screen == Screen.PLANNER || screen == Screen.INSIGHTS) {
+                check(findUi { it is TextView && it.text.toString() == activity.getString(R.string.weather_tip_umbrella) } != null) {
+                    "Synthetic weather advice missing from $screen"
+                }
+            }
+            if (screen == Screen.TRAVEL) {
+                check(findUi { it is EditText && it.hint.toString() == activity.getString(R.string.travel_search_hint) } != null) {
+                    "Real Travel destination field missing"
+                }
+                check(findUi { it is TextView && it.text.toString().contains("simulated", true) } != null) {
+                    "Travel provider limitation was not disclosed"
+                }
+            }
+            if (screen == Screen.WEATHER) {
+                check(await(5000) { findUi { it is EditText && it.contentDescription == activity.getString(R.string.weather_city_hint) } != null }) {
+                    "Weather screen manual location control missing"
+                }
+                check(await(5000) { findUi { it is TextView && it.text.toString().contains("Synthetic Weather City") } != null }) {
+                    "Synthetic forecast was not rendered"
+                }
+                check(findUi { it is TextView && it.text.toString() == activity.getString(R.string.weather_stale) } != null) {
+                    "Stale forecast marker was not rendered"
+                }
+                val searchField = findUi { it is EditText && it.contentDescription == activity.getString(R.string.weather_city_hint) } as EditText
+                val searchButton = findUi { it is TextView && it.text.toString() == activity.getString(R.string.weather_search) }
+                runOnMainSync { searchField.setText("Synthetic search query"); check(searchButton?.performClick() == true) }
+                check(!activity.model.weatherBusy() && weatherStore.selectedLocation() == syntheticWeatherLocation) {
+                    "Manual search bypassed disabled external-request consent"
+                }
+            }
         }
+        com.cizi.assistant.gmail.GmailAccountStore(app).setVerified(true) // isolated instrumentation marker only
         runOnMainSync { activity.open(Screen.MAIL) }
-        check(await(5000) { findUi { it is TextView && it.text.toString().contains("SAMPLE EMAILS - MOCK DATA ONLY") } != null }) {
-            "Synthetic Gmail screen marker missing"
+        check(await(5000) { findUi { it is TextView && it.text.toString() == activity.getString(R.string.gmail_no_data) } != null }) {
+            "Gmail screen must show an empty state instead of sample email data"
         }
         GmailBriefingScheduler.setEnabled(app, false)
         val toggle = findUi {
-            it is CompoundButton && it.text.toString().contains("Enable sample briefing notifications")
+            it is CompoundButton && it.text.toString().contains("Enable real email briefings")
         } as? CompoundButton ?: error("Briefing schedule toggle missing")
         runOnMainSync { toggle.performClick() }
         check(await(3000) { prefs.getBoolean(GmailBriefingScheduler.ENABLED, false) }) { "Briefing schedule enable failed" }
@@ -69,7 +118,7 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
         GmailBriefingScheduler.restore(app)
         check(await(8000) { briefingPending(app, 14, PendingIntent.FLAG_NO_CREATE) != null }) { "Boot receiver did not restore enabled briefing schedule" }
         val onToggle = findUi {
-            it is CompoundButton && it.text.toString().contains("Enable sample briefing notifications")
+            it is CompoundButton && it.text.toString().contains("Enable real email briefings")
         } as CompoundButton
         runOnMainSync { onToggle.performClick() }
         check(await(3000) { !prefs.getBoolean(GmailBriefingScheduler.ENABLED, true) }) { "Briefing schedule disable failed" }
@@ -190,10 +239,10 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
             "Confirmed alarm cancellation failed"
         }
         check(activity.state.alarms.none { it.id == alarm.id }) { "Alarm cancellation failed to refresh UI state" }
-        memorySubject = "$title phrase"
+        memorySubject = "synthetic " + UUID.randomUUID().toString().filter { it.isLetter() }.take(8) + " phrase"
         send("remember my $memorySubject is blue comet marker")
         check(await(8000) { MemoryRepository(app).use { it.find(memorySubject)?.value == "blue comet marker" } }) {
-            "Conversation memory save did not persist"
+            "Conversation memory save did not persist; reply=" + activity.state.messages.lastOrNull { !it.mine }?.text + " waiting=" + activity.state.waiting + " pending=" + activity.state.localMemoryPending
         }
         send("what is my $memorySubject")
         check(await(8000) { activity.state.messages.lastOrNull { !it.mine }?.text?.contains("blue comet marker") == true }) {
@@ -210,6 +259,23 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
         val successCountAfterLocalCommands = activity.model.aiConfig.successCount
         check(requestCountAfterLocalCommands == apiCountsBefore[0] && successCountAfterLocalCommands == apiCountsBefore[1]) {
             "Local Only conversation commands changed Gemini counters"
+        }
+        send("How long to Demo Station?")
+        check(activity.state.messages.lastOrNull { !it.mine }?.text?.contains("No route was requested", true) == true &&
+            activity.model.aiConfig.requestCount == apiCountsBefore[0]) {
+            "Travel Conversation query did not honestly decline to invent route data"
+        }
+        send("What's the weather today?")
+        val weatherReply = activity.state.messages.lastOrNull { !it.mine }?.text.orEmpty()
+        check(weatherReply.contains("Synthetic Weather City") && activity.model.aiConfig.requestCount == apiCountsBefore[0] &&
+            activity.model.aiConfig.successCount == apiCountsBefore[1]) {
+            "Weather Conversation response was empty or changed Gemini counters"
+        }
+        send("Will it rain tomorrow?")
+        val tomorrowReply = activity.state.messages.lastOrNull { !it.mine }?.text.orEmpty()
+        check(tomorrowReply.contains("Synthetic Weather City") && tomorrowReply.contains("88%") &&
+            activity.model.aiConfig.requestCount == apiCountsBefore[0] && activity.model.aiConfig.successCount == apiCountsBefore[1]) {
+            "Conversation did not use cached next-day forecast: $tomorrowReply"
         }
         send("Explain photosynthesis", expectReply = false)
         check(!activity.state.waiting && activity.model.aiConfig.requestCount == apiCountsBefore[0] && activity.model.aiConfig.successCount == apiCountsBefore[1]) {
@@ -230,7 +296,7 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
         com.cizi.assistant.alerts.AlertScheduler.cancel(app, "task", reminder.id)
         PlanRepository(app).use { repo -> repo.load().let { com.cizi.assistant.alerts.AlertScheduler.restore(app, it.tasks, it.alarms, it.completed) } }
         check(await(8000) { alertPending(app, "task", reminder.id) != null }) { "Boot receiver did not restore task reminder" }
-        return "All primary screen routes, mock Gmail schedule toggles, isolated scheduled notification/dedup, Local Only, task create/list/complete, destructive cancel/confirm, alarm persistence/cancel, and Conversation state refresh passed."
+        return "All primary screen routes, synthetic Weather forecast/advice/stale display, consent-blocked manual search, cached next-day Conversation, mock Gmail schedule toggles, isolated notification/dedup, Local Only, planner/alarm/memory commands, and Conversation state refresh passed."
     } finally {
         if (memorySubject.isNotBlank()) {
             MemoryRepository(app).use { it.find(memorySubject)?.let { row -> it.delete(row.id) } }
@@ -247,7 +313,36 @@ internal fun Instrumentation.runConversationAndBriefingChecks(app: Context): Str
             repo.load().tasks.filter { it.title == title || (futureTaskTitle.isNotBlank() && it.title == futureTaskTitle) }
                 .forEach { repo.deleteTask(it.id) }
         }
+        travelPrefs.edit().clear().apply {
+            originalTravelValues.forEach { (key, value) ->
+                when (value) {
+                    is String -> putString(key, value)
+                    is Boolean -> putBoolean(key, value)
+                    is Int -> putInt(key, value)
+                    is Long -> putLong(key, value)
+                    is Float -> putFloat(key, value)
+                    else -> Unit
+                }
+            }
+            putBoolean("travel_external_allowed", originalTravelConsent)
+        }.commit()
+        weatherStore.setSnapshot(originalWeatherSnapshot)
+        weatherStore.setSelectedLocation(originalWeatherLocation)
+        weatherStore.setRequestsAllowed(originalWeatherConsent)
         GmailBriefingScheduler.setEnabled(app, scheduleWasEnabled)
+        com.cizi.assistant.gmail.GmailAccountStore(app).setVerified(gmailWasVerified)
+        val appearanceEdit = appearance.edit().clear()
+        originalAppearance.forEach { (key, value) ->
+            when (value) {
+                is String -> appearanceEdit.putString(key, value)
+                is Boolean -> appearanceEdit.putBoolean(key, value)
+                is Int -> appearanceEdit.putInt(key, value)
+                is Long -> appearanceEdit.putLong(key, value)
+                is Float -> appearanceEdit.putFloat(key, value)
+                is Set<*> -> appearanceEdit.putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }
+        appearanceEdit.commit()
         runOnMainSync { activity.finish() }
         waitForIdleSync()
     }
@@ -312,7 +407,7 @@ private fun find(root: View, predicate: (View) -> Boolean): View? {
 private fun briefingPending(context: Context, hour: Int, flag: Int): PendingIntent? = PendingIntent.getBroadcast(
     context, hour, Intent(context, GmailBriefingReceiver::class.java).apply {
         action = GmailBriefingScheduler.ACTION
-        data = Uri.parse("cizi://gmail-mock-briefing/$hour")
+        data = Uri.parse("cizi://gmail-briefing/$hour")
         putExtra("hour", hour)
     }, flag or PendingIntent.FLAG_IMMUTABLE
 )

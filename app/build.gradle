@@ -4,12 +4,20 @@ android {
     namespace 'com.cizi.assistant'
     compileSdk 36
     bundle { language { enableSplit = false } }
+    flavorDimensions += 'distribution'
+    productFlavors {
+        personal { dimension 'distribution' }
+        dev {
+            dimension 'distribution'
+            applicationIdSuffix '.dev'
+        }
+    }
     defaultConfig {
         applicationId 'com.cizi.assistant'
         minSdk 29
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 12
+        versionName '1.2.0-dev'
         testInstrumentationRunner 'com.cizi.assistant.memory.MemoryDeviceChecks'
     }
     compileOptions {
@@ -25,7 +33,16 @@ android {
     }
 }
 
+// Device instrumentation is restricted to the isolated .dev package because
+// Android's test runner may uninstall its target before or after a run.
+androidComponents {
+    beforeVariants(selector().withFlavor('distribution', 'personal')) { variantBuilder ->
+        variantBuilder.enableAndroidTest = false
+    }
+}
+
 dependencies {
     implementation 'androidx.activity:activity:1.10.1'
+    implementation 'com.google.android.gms:play-services-auth:22.0.0'
     testImplementation 'junit:junit:4.13.2'
 }

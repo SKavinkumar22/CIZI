@@ -97,6 +97,19 @@
     <string name="reduce">Reduce motion</string>
     <string name="services">Connected services</string>
     <string name="offline">No accounts connected</string>
+    <string name="backup_create" translatable="false">Create encrypted backup</string>
+    <string name="backup_restore" translatable="false">Restore encrypted backup</string>
+    <string name="backup_scope" translatable="false">Includes personal memories, planner activities, completion state, alarms, display settings and voice preferences. API keys, OAuth tokens, Gmail authorization, provider credentials, location consent and external-service permissions are excluded.</string>
+    <string name="backup_passphrase_note" translatable="false">Choose a passphrase of 12?128 characters and keep it somewhere safe. CIZI cannot recover it. The archive is encrypted before it is written to the location you choose.</string>
+    <string name="backup_passphrase" translatable="false">Backup passphrase</string>
+    <string name="backup_continue" translatable="false">Choose file</string>
+    <string name="backup_password_invalid" translatable="false">Passphrases must match and contain 12?128 characters.</string>
+    <string name="backup_saved" translatable="false">Encrypted backup saved.</string>
+    <string name="backup_failed" translatable="false">Backup could not be created or saved.</string>
+    <string name="backup_restore_warning" translatable="false">This replaces current memories, planner activities, alarms and the listed preferences with the selected backup. The file is validated before changes. Provider credentials and consent are not restored.</string>
+    <string name="backup_replace" translatable="false">Validate and replace</string>
+    <string name="backup_restored" translatable="false">Backup restored.</string>
+    <string name="backup_restore_failed" translatable="false">Backup could not be restored. Current data was retained where rollback succeeded.</string>
     <string name="storage">Storage</string>
     <string name="clear">Clear local demo data</string>
     <string name="confirm">Remove the profile, settings and current demo changes? Onboarding will reopen.</string>
@@ -273,11 +286,138 @@
     <string name="voice_preview">Preview voice</string>
     <string name="voice_preview_english">Preview English voice</string>
     <string name="voice_preview_tamil">Preview Tamil voice</string>
-    <string name="voice_english_identity_sample">Hi SampleUser. I am CIZI, your personal AI assistant.</string>
-    <string name="voice_tamil_identity_sample">வணக்கம் நண்பரே. நான் CIZI, உங்களுடைய தனிப்பட்ட AI உதவியாளர்.</string>
+    <string name="voice_english_identity_sample">Hi Alex. I am CIZI, your personal AI assistant.</string>
+    <string name="voice_tamil_identity_sample">வணக்கம் அலெக்ஸ். நான் CIZI, உங்களுடைய தனிப்பட்ட AI உதவியாளர்.</string>
     <string name="voice_name_sample">Hello %1$s. How can I help you today?</string>
     <string name="voice_tamil_sample">வணக்கம் %1$s. இன்று எப்படி உதவலாம்?</string>
     <string name="voice_reset">Reset pronunciation</string>
     <string name="voice_original_name">Use the profile name</string>
     <string name="voice_microphone">Microphone</string>
+    <string name="weather_consent_title">Allow Open-Meteo weather requests?</string>
+    <string name="weather_consent_body">Weather requests are off by default and never run in the background. When you search, the city name is sent to Open-Meteo; when you refresh, the selected city or coordinates are sent. The free API is non-commercial only (up to 10,000 calls per day), has no uptime guarantee, and requires CC BY 4.0 attribution. If using CIZI for promotion or commercial activity, do not use the free service unless Open-Meteo confirms it is permitted. No paid service is enabled. Allow these requests?</string>
+    <string name="weather_enable">Allow weather requests</string>
+    <string name="weather_disable">Disable weather requests</string>
+    <string name="weather_city_hint">City or postal code</string>
+    <string name="weather_search">Search location</string>
+    <string name="weather_use_location">Use current location once</string>
+    <string name="weather_identify_location">Identify this location</string>
+    <string name="weather_identify_requires_travel">Enable live Travel requests and keep the Geoapify key saved to identify this location.</string>
+    <string name="weather_location_saved">Location saved on this device. Refresh to request a forecast.</string>
+    <string name="weather_location_unavailable">Could not get a current location. Try manual city search.</string>
+    <string name="weather_permission_denied">Location permission was denied. Manual city selection remains available.</string>
+    <string name="weather_refresh">Refresh forecast</string>
+    <string name="weather_clear_location">Clear selected location</string>
+    <string name="weather_no_location">Choose a city or use current location once.</string>
+    <string name="weather_no_data">No forecast is saved yet. Choose a location and refresh.</string>
+    <string name="weather_updated">Updated %1$s</string>
+    <string name="weather_stale">Saved forecast is stale. Refresh to get newer data.</string>
+    <string name="weather_current">Current conditions</string>
+    <string name="weather_hourly">Next 12 hours</string>
+    <string name="weather_week">Seven-day forecast</string>
+    <string name="weather_summary">%1$d°C · %2$s</string>
+    <string name="weather_details">Humidity %1$d%% · rain chance %2$s · wind %3$d km/h</string>
+    <string name="weather_rain_unknown">not available</string>
+    <string name="weather_hour_row">%1$s · %2$d°C · humidity %3$d%% · rain %4$d%% · wind %5$d km/h</string>
+    <string name="weather_day_row">%1$s · %2$d° / %3$d° · rain %4$d%% · %5$.1f mm</string>
+    <string name="weather_advice">Weather-aware suggestions</string>
+    <string name="weather_tip_umbrella">Rain is possible. Consider carrying an umbrella.</string>
+    <string name="weather_tip_raincoat">Rain chances are high. Consider a raincoat.</string>
+    <string name="weather_tip_water">It may be hot. Consider taking a water bottle.</string>
+    <string name="weather_attribution">Weather data by Open-Meteo · CC BY 4.0</string>
+    <string name="weather_error_network">Weather service could not be reached. Your saved forecast is unchanged.</string>
+    <string name="weather_error_http">Weather service returned an error. Your saved forecast is unchanged.</string>
+    <string name="weather_error_invalid">Weather data was incomplete or invalid. Your saved forecast is unchanged.</string>
+    <string name="weather_error_no_results">No matching location was found.</string>
+    <string name="weather_error_consent">Allow weather requests first.</string>
+    <string name="weather_error_location">Choose a location first.</string>
+    <string name="weather_loading">Loading weather…</string>
+    <string name="weather_chat_empty">I do not have a saved forecast yet. Open Weather to choose a location and refresh it.</string>
+    <string name="weather_chat_summary">For %1$s: %2$d°C, %3$s, humidity %4$d%%, wind %5$d km/h.</string>
+    <string name="weather_chat_rain"> Rain chance: %1$d%%.</string>
+    <string name="weather_chat_tomorrow">Tomorrow in %1$s: %2$d–%3$d°C, rain chance %4$d%%.</string>
+    <string name="weather_chat_stale"> This saved forecast is stale; refresh it in Weather.</string>
+    <string name="weather_clear_confirm">Clear the selected weather location? Saved forecast data will remain on this device.</string>
+    <string name="weather_condition_clear">clear</string>
+    <string name="weather_condition_partly_cloudy">partly cloudy</string>
+    <string name="weather_condition_cloudy">cloudy</string>
+    <string name="weather_condition_fog">foggy</string>
+    <string name="weather_condition_rain">rain is possible</string>
+    <string name="weather_condition_snow">snow is possible</string>
+    <string name="weather_condition_thunder">thunderstorms are possible</string>
+    <string name="weather_condition_unknown">conditions unavailable</string>    <string name="weather_choose_location">Choose a matching location</string>
+    <string name="rain_probability">Rain chance</string>
+    <string name="precipitation">Precipitation</string><string name="travel_offline_demo">Offline demo only. No GPS or live traffic.</string>
+<string name="travel_demo_warning">Demo data only. Do not use these routes for real journeys.</string>
+<string name="travel_demo_schedule_blocked">Departure reminders cannot be made from simulated routes.</string>
+<string name="travel_demo_navigation_blocked">Live navigation is disabled for demo destinations.</string>
+<string name="travel_search_hint">Search a destination or address</string>
+<string name="travel_search">Search</string>
+<string name="travel_no_results">No matching demo destinations.</string>
+<string name="travel_mode">Travel mode</string>
+<string name="travel_driving">Driving</string>
+<string name="travel_motorcycle">Motorcycle</string>
+<string name="travel_transit">Transit</string>
+<string name="travel_walking">Walking</string>
+<string name="travel_route_summary">%1$s to %2$s</string>
+<string name="travel_route_details">%1$.1f km; about %2$d min</string>
+<string name="travel_traffic_demo">Sample traffic: %1$s, plus %2$d min</string>
+<string name="travel_traffic_light">light</string>
+<string name="travel_traffic_moderate">moderate</string>
+<string name="travel_traffic_heavy">heavy</string>
+<string name="travel_map_hint">Schematic demo map. Drag to pan; pinch to zoom.</string>
+<string name="travel_arrival">Choose arrival date and time</string>
+<string name="travel_plan_departure">Add departure reminder</string>
+<string name="travel_departure_summary">Leave around %1$s. Preparation %2$d min; route %3$d min; safety %4$d min; weather buffer %5$d min.</string>
+<string name="travel_conflict">This reminder overlaps %1$s. Add it anyway?</string>
+<string name="travel_saved">Departure reminder saved in Planner.</string>
+<string name="travel_duplicate">A similar departure reminder already exists.</string>
+<string name="travel_stale">Weather cache is stale; no weather buffer was applied.</string>
+<string name="travel_rain_tip">Rain is likely in the cached forecast. Carry an umbrella and allow 10 extra minutes.</string>
+<string name="travel_heat_tip">Warm weather is forecast. Carry water.</string>
+<string name="travel_query_reply">Offline demo route to %1$s: about %2$.1f km and %3$d min including sample traffic. This is simulated, not live navigation.</string>
+<string name="travel_query_no_results">I can estimate only the built-in demo places offline. Open Travel to choose one.</string>
+<string name="daily_summary">%1$d activities today; %2$d complete; %3$d overdue</string>
+<string name="assistant_checklist">Preparation checklist</string>
+<string name="assistant_next">Next: %1$s at %2$s</string>
+<string name="assistant_empty">No upcoming activities today. Add one in Planner when ready.</string>
+<string name="travel_add_anyway">Add anyway</string>
+<string name="travel_leave_for">Leave for %1$s</string>
+    <string name="gmail_connect_title">Connect Gmail (read only)</string>
+    <string name="gmail_consent_body">CIZI requests only Gmail read-only access. It reads recent unread message headers and Gmail snippets. Classification and summaries run locally; email content is not sent to Gemini or another AI service. Google will ask you to choose an account and grant access.</string>
+    <string name="gmail_connect">Connect Gmail</string>
+    <string name="gmail_refresh">Refresh unread mail</string>
+    <string name="gmail_disconnect">Disconnect Gmail</string>
+    <string name="gmail_linked">Gmail connected — read only</string>
+    <string name="gmail_not_linked">Gmail is not connected.</string>
+    <string name="gmail_no_data">Connect Gmail and refresh to view unread messages. No sample messages are shown in daily-use mode.</string>
+    <string name="gmail_scanned">Unread messages scanned: %1$d</string>
+    <string name="gmail_estimate">Gmail unread estimate: about %1$d</string>
+    <string name="gmail_briefing_title">Email briefing schedule</string>
+    <string name="gmail_briefing_description">Optional local notifications at 7 AM, 2 PM and 9 PM. Email is fetched only after read-only authorization.</string>
+    <string name="gmail_briefing_enable">Enable real email briefings</string>
+    <string name="gmail_connect_first">Connect and verify Gmail before enabling briefings.</string>
+    <string name="gmail_disconnect_confirm">Disconnect read-only Gmail access and cancel scheduled briefings?</string>
+    <string name="gmail_actions_none">No pending actions were detected in the scanned snippets.</string>
+    <string name="gmail_content_local">Headers and snippets are processed locally. Gmail content is not shared with Gemini.</string>
+    <string name="exact_alarm_title">Allow precise CIZI alarms?</string>
+    <string name="exact_alarm_body">Android may delay alarms when precise alarm access is off. CIZI requests this only because you saved an alarm or reminder. You can continue with less precise delivery.</string>
+    <string name="exact_alarm_settings">Open alarm access settings</string>
+    <string name="travel_enable_requests" translatable="false">Enable live travel requests</string>
+    <string name="travel_consent_title" translatable="false">External travel requests</string>
+    <string name="travel_consent_body" translatable="false">When enabled, a destination search sends the entered text to Geoapify. Route requests send the selected origin and destination coordinates. Requests happen only when you tap Search or Calculate route. Geoapify free-tier limits apply. CIZI does not request GPS automatically. Current traffic incidents are not included; public transport estimates are approximated.</string>
+    <string name="travel_disable_requests" translatable="false">Disable live travel requests</string>
+    <string name="travel_change_origin" translatable="false">Change route origin</string>
+    <string name="travel_choose_destination" translatable="false">Choose destination</string>
+    <string name="travel_provider_error" translatable="false">Travel provider request failed.</string>
+    <string name="travel_calculate" translatable="false">Calculate route</string>
+    <string name="travel_enable_first" translatable="false">Enable live travel requests and save a Geoapify key first.</string>
+    <string name="travel_need_points" translatable="false">Choose both an origin and destination.</string>
+    <string name="travel_no_live_traffic" translatable="false">Provider route estimate. Live traffic and incident data are unavailable.</string>
+    <string name="travel_transit_approx" translatable="false">Public transport uses Geoapify approximated transit data.</string>
+    <string name="travel_weather_unavailable" translatable="false">No saved weather forecast; travel time is not adjusted for weather.</string>
+    <string name="travel_query_no_live_data" translatable="false">I cannot provide a route to %1$s from simulated data. Open Travel, select a real origin and destination, and calculate a provider route first.</string>
+    <string name="weather_requests_enabled" translatable="false">Weather requests enabled</string>
+    <string name="weather_requests_disabled" translatable="false">Weather requests off</string>
+    <string name="travel_requests_enabled" translatable="false">Travel requests enabled</string>
+    <string name="travel_requests_disabled" translatable="false">Travel requests off</string>
 </resources>

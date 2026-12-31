@@ -26,6 +26,21 @@ import com.cizi.assistant.voice.Phase
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private var pendingBackupPassphrase: CharArray? = null
+    private val createBackupDocument = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val pass = pendingBackupPassphrase.also { pendingBackupPassphrase = null }
+        if (uri == null || pass == null) { pass?.fill('\u0000'); return@registerForActivityResult }
+        model.writePersonalBackup(this, uri, pass) { result ->
+            android.widget.Toast.makeText(this, if (result.isSuccess) R.string.backup_saved else R.string.backup_failed,
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    private val openBackupDocument = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) promptBackupRestore(uri) }
+
     val voice by lazy { com.cizi.assistant.voice.NativeVoice(this) { voiceUi?.invoke() } }
     var voiceUi: (() -> Unit)? = null
     private var microphoneCallback: ((Boolean) -> Unit)? = null
@@ -34,6 +49,101 @@ class MainActivity : ComponentActivity() {
     ) { granted ->
         microphoneCallback?.also { microphoneCallback = null }?.invoke(granted)
     }
+    private val gmailAuthorizationLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val token = if (result.resultCode == RESULT_OK)
+            com.cizi.assistant.gmail.GmailAuthorization.fromIntent(this, result.data)
+        else Result.failure(IllegalStateException("Google authorization was cancelled."))
+        receiveGmailToken(token)
+    }
+
+    fun choosePersonalBackupToRestore() { openBackupDocument.launch(arrayOf("application/octet-stream", "application/*", "*/*")) }
+
+    fun promptBackupCreate() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(8)) }
+        label(box, s(R.string.backup_scope), 14, sub)
+        label(box, s(R.string.backup_passphrase_note), 13, sub, gap = 8)
+        val first = backupPasswordField(box)
+        val second = backupPasswordField(box)
+        dialog().setTitle(R.string.backup_create).setView(box).setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.backup_continue) { _, _ ->
+                val a = first.text?.toString().orEmpty().toCharArray(); val b = second.text?.toString().orEmpty().toCharArray()
+                first.text?.clear(); second.text?.clear()
+                if (a.size < 12 || a.size > 128 || !a.contentEquals(b)) {
+                    a.fill('\u0000'); b.fill('\u0000')
+                    android.widget.Toast.makeText(this, R.string.backup_password_invalid, android.widget.Toast.LENGTH_LONG).show()
+                } else { b.fill('\u0000'); pendingBackupPassphrase = a; createBackupDocument.launch("cizi-personal-backup.cizibackup") }
+            }.show()
+    }
+
+    private fun promptBackupRestore(uri: android.net.Uri) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(8)) }
+        label(box, s(R.string.backup_restore_warning), 14, amber, true)
+        label(box, s(R.string.backup_scope), 13, sub, gap = 8)
+        val password = backupPasswordField(box)
+        dialog().setTitle(R.string.backup_restore).setView(box).setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.backup_replace) { _, _ ->
+                val pass = password.text?.toString().orEmpty().toCharArray(); password.text?.clear()
+                if (pass.size !in 12..128) {
+                    pass.fill('\u0000'); android.widget.Toast.makeText(this, R.string.backup_password_invalid, android.widget.Toast.LENGTH_LONG).show()
+                } else model.restorePersonalBackup(this, uri, pass) { restored ->
+                    restored.onSuccess { plan ->
+                        state.installPlan(plan.tasks, plan.completed, plan.alarms)
+                        com.cizi.assistant.alerts.AlertScheduler.restore(applicationContext, plan.tasks, plan.alarms, plan.completed)
+                        render(true)
+                    }
+                    android.widget.Toast.makeText(this, if (restored.isSuccess) R.string.backup_restored else R.string.backup_restore_failed,
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
+    private fun backupPasswordField(parent: LinearLayout): EditText = EditText(this).apply {
+        hint = s(R.string.backup_passphrase); contentDescription = hint
+        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        setSingleLine(true); setTextColor(ink); setHintTextColor(sub); background = shape(panel, 14, tint(sub, 80))
+        setPadding(dp(12), dp(12), dp(12), dp(12)); put(parent, this, gap = 8)
+    }
+
+    fun fetchGmailInbox() {
+        com.cizi.assistant.gmail.GmailAuthorization.request(this) { outcome ->
+            outcome.fold(
+                onSuccess = { value -> when (value) {
+                    is com.cizi.assistant.gmail.AuthorizationOutcome.Token -> receiveGmailToken(Result.success(value.value))
+                    is com.cizi.assistant.gmail.AuthorizationOutcome.NeedsUserAction -> {
+                        val pending = value.pendingIntent
+                        if (pending == null) receiveGmailToken(Result.failure(IllegalStateException("Google consent screen is unavailable.")))
+                        else gmailAuthorizationLauncher.launch(
+                            androidx.activity.result.IntentSenderRequest.Builder(pending.intentSender).build())
+                    }
+                } },
+                onFailure = { receiveGmailToken(Result.failure(it)) }
+            )
+        }
+    }
+
+    private fun receiveGmailToken(token: Result<String>) {
+        token.fold(
+            onSuccess = { accessToken ->
+                if (model.withGmail({ com.cizi.assistant.gmail.GmailApiClient().fetchUnread(accessToken) }) { fetched ->
+                    fetched.onFailure { if (it is com.cizi.assistant.gmail.GmailFailure && it.kind == com.cizi.assistant.gmail.GmailFailure.Kind.REAUTH_REQUIRED) model.setGmailVerified(false) }
+                    if (state.screen == Screen.MAIL) render(true)
+                    fetched.exceptionOrNull()?.let { android.widget.Toast.makeText(this, gmailFailureMessage(it), android.widget.Toast.LENGTH_LONG).show() }
+                }) render(true) else android.widget.Toast.makeText(this, R.string.loading, android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onFailure = { android.widget.Toast.makeText(this, gmailFailureMessage(it), android.widget.Toast.LENGTH_LONG).show() }
+        )
+    }
+
+    private fun gmailFailureMessage(error: Throwable): String = when (error) {
+        is com.cizi.assistant.gmail.GmailFailure -> error.message ?: "Gmail request failed."
+        else -> when (error.message) {
+            "Google authorization was cancelled." -> "Google authorization was cancelled. Gmail remains disconnected."
+            "Google consent screen is unavailable." -> "Google did not provide a consent screen. Check Android OAuth package and signing-certificate configuration."
+            else -> "Gmail authorization did not complete. Check the Android OAuth client package/signing certificate and Gmail read-only consent configuration."
+        }
+    }
     private val notificationPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -41,6 +151,19 @@ class MainActivity : ComponentActivity() {
             android.widget.Toast.LENGTH_LONG).show()
     }
 
+    fun requestExactAlarmAccessIfNeeded() {
+        if (android.os.Build.VERSION.SDK_INT < 31) return
+        val manager = getSystemService(android.app.AlarmManager::class.java) ?: return
+        if (manager.canScheduleExactAlarms()) return
+        dialog().setTitle(R.string.exact_alarm_title).setMessage(R.string.exact_alarm_body)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.exact_alarm_settings) { _, _ ->
+                runCatching {
+                    startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                        .setData(android.net.Uri.parse("package:$packageName")))
+                }.onFailure { android.widget.Toast.makeText(this, R.string.exact_alarm_body, android.widget.Toast.LENGTH_LONG).show() }
+            }.show()
+    }
     fun requestAlertPermissionIfNeeded() {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -49,12 +172,110 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    fun requestWeatherLocation(explicitlyRequested: Boolean = false) {
+        val fine = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        when (com.cizi.assistant.weather.LocationPermissionPolicy.decide(
+            explicitlyRequested,
+            state.screen == Screen.WEATHER,
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED),
+            fine,
+            coarse
+        )) {
+            com.cizi.assistant.weather.LocationPermissionDecision.IGNORE -> return
+            com.cizi.assistant.weather.LocationPermissionDecision.ACQUIRE -> acquireWeatherLocation()
+            com.cizi.assistant.weather.LocationPermissionDecision.REQUEST_PERMISSION ->
+                weatherLocationPermission.launch(arrayOf(
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+                ))
+        }
+    }
+    private fun acquireWeatherLocation() {
+        if (weatherLocationListener != null) stopWeatherLocationRequest()
+        val manager = getSystemService(android.location.LocationManager::class.java) ?: run {
+            android.widget.Toast.makeText(this, R.string.weather_location_unavailable, android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val fine = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val gpsEnabled = runCatching { manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+        val networkEnabled = runCatching { manager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+        val providers = com.cizi.assistant.weather.LocationPermissionPolicy.providerCandidates(fine, gpsEnabled, networkEnabled)
+        if (providers.isEmpty()) {
+            android.widget.Toast.makeText(this, R.string.weather_location_unavailable, android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val recent = providers.mapNotNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
+            .filter { System.currentTimeMillis() - it.time in 0..(15 * 60 * 1000L) }
+            .maxByOrNull { it.time }
+        if (recent != null) { saveWeatherLocation(recent); return }
+        val provider = providers.first()
+        val listener = object : android.location.LocationListener {
+            override fun onLocationChanged(location: android.location.Location) {
+                stopWeatherLocationRequest()
+                if (!isFinishing && state.screen == Screen.WEATHER) saveWeatherLocation(location)
+            }
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+            @Deprecated("Deprecated by Android") override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+        }
+        weatherLocationListener = listener
+        var requested = false
+        var denied = false
+        providers.forEach { provider ->
+            try {
+                @Suppress("DEPRECATION")
+                manager.requestSingleUpdate(provider, listener, android.os.Looper.getMainLooper())
+                requested = true
+            } catch (_: SecurityException) {
+                denied = true
+            } catch (_: IllegalArgumentException) {
+                // Try the other enabled provider; no continuous listener is retained.
+            }
+        }
+        if (!requested) {
+            stopWeatherLocationRequest()
+            android.widget.Toast.makeText(this,
+                if (denied) R.string.weather_permission_denied else R.string.weather_location_unavailable,
+                android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        locationHandler.postDelayed(weatherLocationTimeout, 20_000)
+    }
+
+    private fun saveWeatherLocation(location: android.location.Location) {
+        model.setWeatherLocation(com.cizi.assistant.weather.WeatherLocation("Current location", location.latitude, location.longitude))
+        android.widget.Toast.makeText(this, R.string.weather_location_saved, android.widget.Toast.LENGTH_SHORT).show()
+        if (!isFinishing && state.screen == Screen.WEATHER) render(true)
+    }
+
+    private fun stopWeatherLocationRequest() {
+        locationHandler.removeCallbacks(weatherLocationTimeout)
+        weatherLocationListener?.let { listener ->
+            runCatching { getSystemService(android.location.LocationManager::class.java)?.removeUpdates(listener) }
+        }
+        weatherLocationListener = null
+    }
     fun requestMicrophone(callback: (Boolean) -> Unit) {
         if (microphoneCallback != null) return
         microphoneCallback = callback
         microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
     }
 
+    private val weatherLocationPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true) acquireWeatherLocation()
+        else android.widget.Toast.makeText(this, R.string.weather_permission_denied, android.widget.Toast.LENGTH_LONG).show()
+    }
+    private val locationHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var weatherLocationListener: android.location.LocationListener? = null
+    private val weatherLocationTimeout = Runnable {
+        stopWeatherLocationRequest()
+        if (!isFinishing && state.screen == Screen.WEATHER)
+            android.widget.Toast.makeText(this, R.string.weather_location_unavailable, android.widget.Toast.LENGTH_LONG).show()
+    }
     lateinit var model: CiziModel
     lateinit var prefs: Preferences
     val state get() = model.state
@@ -76,9 +297,9 @@ class MainActivity : ComponentActivity() {
     val motion get() = Classic.animate(prefs.reduced,ValueAnimator.areAnimatorsEnabled())
     val wide get() = resources.configuration.locales[0].language=="ta" || Classic.compact(resources.configuration.screenWidthDp,resources.configuration.fontScale)
     val titles = listOf(R.string.home,R.string.planner,R.string.insights,R.string.alarms,R.string.settings,
-        R.string.chat,R.string.mail,R.string.memory,R.string.travel,R.string.analytics)
+        R.string.chat,R.string.mail,R.string.memory,R.string.travel,R.string.analytics,R.string.weather)
     val icons = listOf(R.drawable.ic_home,R.drawable.ic_planner,R.drawable.ic_insights,R.drawable.ic_alarms,
-        R.drawable.ic_settings,R.drawable.ic_chat,R.drawable.ic_mail,R.drawable.ic_memory,R.drawable.ic_travel,R.drawable.ic_chart)
+        R.drawable.ic_settings,R.drawable.ic_chat,R.drawable.ic_mail,R.drawable.ic_memory,R.drawable.ic_travel,R.drawable.ic_chart,R.drawable.ic_travel)
     val themeNames get() = arrayOf(R.string.night,R.string.ivory,R.string.system).map { s(it) }.toTypedArray()
     val seeds get() = listOf(R.string.sample_a,R.string.sample_b,R.string.sample_c,R.string.sample_d,R.string.sample_e,R.string.sample_f).map { s(it) }
     override fun attachBaseContext(base: Context) {
@@ -88,6 +309,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.cizi.assistant.alerts.AlertScheduler.restoreOnAppLaunch(applicationContext)
         prefs=Preferences(this)
         enableEdgeToEdge()
         setContentView(R.layout.main)
@@ -155,11 +377,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        stopWeatherLocationRequest()
         voice.cancel()
         super.onPause()
     }
 
     override fun onDestroy() {
+        pendingBackupPassphrase?.fill('\u0000')
+        pendingBackupPassphrase = null
         voiceUi = null
         microphoneCallback = null
         voice.close()
@@ -309,8 +534,11 @@ class MainActivity : ComponentActivity() {
                 isAccessibilityHeading=true
             }
             label(top,s(when {
-                dest in setOf(Screen.HOME,Screen.PLANNER,Screen.ALARMS,Screen.MEMORY,Screen.SETTINGS) -> R.string.on_device
-                dest!=Screen.CHAT -> R.string.demo
+                dest in setOf(Screen.HOME,Screen.PLANNER,Screen.INSIGHTS,Screen.ALARMS,Screen.MEMORY,Screen.SETTINGS,Screen.ANALYTICS) -> R.string.on_device
+                dest == Screen.MAIL -> if (model.gmailVerified()) R.string.gmail_linked else R.string.gmail_not_linked
+                dest == Screen.WEATHER -> if (model.weatherRequestsAllowed()) R.string.weather_requests_enabled else R.string.weather_requests_disabled
+                dest == Screen.TRAVEL -> if (getSharedPreferences("cizi.travel.offline", MODE_PRIVATE).getBoolean("travel_external_allowed", false)) R.string.travel_requests_enabled else R.string.travel_requests_disabled
+                dest!=Screen.CHAT -> R.string.on_device
                 !state.onlineConversation -> R.string.chat_local_only
                 !model.hasKey() -> R.string.chat_no_key
                 !model.aiConfig.consented -> R.string.chat_consent_pending
@@ -333,6 +561,8 @@ class MainActivity : ComponentActivity() {
                 Screen.ALARMS -> alarms()
                 Screen.SETTINGS -> settings()
                 Screen.CHAT -> conversation()
+                Screen.WEATHER -> weatherScreen()
+                Screen.TRAVEL -> travelScreen()
                 else -> detail(dest)
             }
         }

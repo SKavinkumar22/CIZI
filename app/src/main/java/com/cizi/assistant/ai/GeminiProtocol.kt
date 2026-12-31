@@ -43,7 +43,7 @@ object GeminiProtocol {
     }
 
     fun requestJson(turns: List<ChatTurn>, displayName: String): String {
-        val safeName = displayName.trim().take(32).ifBlank { "SampleUser" }
+        val safeName = displayName.trim().take(32).ifBlank { "Alex" }
         val content = bounded(turns).joinToString(",") { turn ->
             "{\"role\":${Json.quote(turn.role)},\"parts\":[{\"text\":${Json.quote(turn.text)}}]}"
         }

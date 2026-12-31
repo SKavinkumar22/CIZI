@@ -179,10 +179,10 @@ fun MainActivity.voiceSettings() {
         editor.show()
     }.text=s(R.string.choice,s(R.string.voice_pronunciation),config.pronunciation.ifBlank { s(R.string.voice_original_name) })
     action(panel,R.string.voice_preview_english) {
-        voice.speak(s(R.string.voice_english_identity_sample),"SampleUser")
+        voice.speak(s(R.string.voice_english_identity_sample),"Alex")
     }
     action(panel,R.string.voice_preview_tamil) {
-        voice.speak(s(R.string.voice_tamil_identity_sample),"நண்பரே")
+        voice.speak(s(R.string.voice_tamil_identity_sample),"அலெக்ஸ்")
     }
     action(panel,R.string.voice_stop){voice.cancel()}
 }

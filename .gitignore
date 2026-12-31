@@ -42,3 +42,16 @@ models/
 whisper*.bin
 **/.venv/
 **/venv/
+
+# Local provider/configuration credentials
+*.cizibackup
+*.cizi-backup
+**/token*.json
+**/*oauth*secret*
+# Personal exports and private captures
+personal-data/
+backups/
+**/backups/
+*.p12
+*.pfx
+*.mobileprovision

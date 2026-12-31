@@ -14,8 +14,8 @@ import java.time.LocalDate
 data class PlanSnapshot(val tasks: List<Task>, val completed: Set<Pair<Long, LocalDate>>,
     val alarms: List<Alarm>)
 
-private class PlanDatabase(context: Context) : SQLiteOpenHelper(context,
-    File(context.noBackupFilesDir, "cizi-plan.db").absolutePath, null, 1) {
+private class PlanDatabase(context: Context, file: String) : SQLiteOpenHelper(context,
+    File(context.noBackupFilesDir, file).absolutePath, null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE task (id INTEGER PRIMARY KEY, start_date TEXT NOT NULL,
             title BLOB NOT NULL, minute INTEGER NOT NULL CHECK(minute BETWEEN 0 AND 1439),
@@ -38,8 +38,9 @@ private class PlanDatabase(context: Context) : SQLiteOpenHelper(context,
 }
 
 /** Private SQLite. Titles are Keystore encrypted; dates and times remain local metadata. */
-class PlanRepository(context: Context) : AutoCloseable {
-    private val helper = PlanDatabase(context.applicationContext)
+class PlanRepository internal constructor(context: Context, file: String) : AutoCloseable {
+    constructor(context: Context) : this(context, "cizi-plan.db")
+    private val helper = PlanDatabase(context.applicationContext, file)
     private val cipher = MemoryCipher("cizi.planner.aes.v1")
 
     fun load(): PlanSnapshot {
@@ -123,6 +124,47 @@ class PlanRepository(context: Context) : AutoCloseable {
     }
     fun deleteAlarm(id: Long): Boolean = helper.writableDatabase.delete("alarm", "id=?",
         arrayOf(id.toString())) == 1
+    fun replaceAll(snapshot: PlanSnapshot) {
+        require(snapshot.tasks.size <= 2000 && snapshot.alarms.size <= 1000)
+        require(snapshot.tasks.map { it.id }.distinct().size == snapshot.tasks.size)
+        require(snapshot.alarms.map { it.id }.distinct().size == snapshot.alarms.size)
+        snapshot.tasks.forEach { validate(it); require(it.id > 0) }
+        snapshot.alarms.forEach { require(it.id > 0 && it.minute in 0..1439 &&
+            it.label.trim().length in 1..160 && it.repeatDays in 0..127) }
+        val taskIds = snapshot.tasks.map { it.id }.toSet()
+        require(snapshot.completed.all { (id, _) -> id in taskIds })
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("task_done", null, null)
+            db.delete("delivery", null, null)
+            db.delete("alarm", null, null)
+            db.delete("task", null, null)
+            snapshot.tasks.forEach { task ->
+                db.insertOrThrow("task", null, ContentValues().apply {
+                    put("id", task.id); put("start_date", task.startDate.toString())
+                    put("title", cipher.encrypt(task.title.trim(), "task"))
+                    put("minute", task.minute); put("rank", task.rank.ordinal)
+                    put("repeat_days", task.repeatDays); put("remind_before", task.remindBefore)
+                    put("done", if (task.repeatDays == 0 && task.done) 1 else 0)
+                })
+            }
+            snapshot.completed.forEach { (id, date) ->
+                db.insertOrThrow("task_done", null, ContentValues().apply {
+                    put("task_id", id); put("date", date.toString())
+                })
+            }
+            snapshot.alarms.forEach { alarm ->
+                db.insertOrThrow("alarm", null, ContentValues().apply {
+                    put("id", alarm.id); put("minute", alarm.minute)
+                    put("label", cipher.encrypt(alarm.label.trim(), "alarm"))
+                    put("enabled", if (alarm.enabled) 1 else 0); put("repeat_days", alarm.repeatDays)
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
     fun claimDelivery(kind: String, id: Long, dueAt: Long): Boolean {
         require(kind in setOf("task", "alarm") && id > 0 && dueAt > 0)
         return helper.writableDatabase.insertWithOnConflict("delivery", null, ContentValues().apply {

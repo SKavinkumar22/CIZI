@@ -88,7 +88,7 @@ class MemoryRepository internal constructor(context: Context, file: String, alia
 
     private fun read(where: String?, args: List<String>, limit: Int): List<Memory> =
         helper.readableDatabase.query("memory", null, where, args.toTypedArray(), null, null,
-            "updated DESC, id DESC", limit.coerceIn(1, 100).toString()).use { cursor ->
+            "updated DESC, id DESC", limit.coerceIn(1, 2000).toString()).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     val subject = cursor.getString(cursor.getColumnIndexOrThrow("subject"))
@@ -123,6 +123,32 @@ class MemoryRepository internal constructor(context: Context, file: String, alia
                 values.put("created", now)
                 db.insertOrThrow("memory", null, values) >= 0
             } else db.update("memory", values, "id=?", arrayOf(id.toString())) == 1
+        }
+    }
+
+    fun exportAll(): List<Memory> = read(null, emptyList(), 2000)
+
+    fun replaceAll(records: List<Memory>) {
+        require(records.size <= 2000)
+        require(records.map { it.id }.distinct().size == records.size)
+        require(records.map { MemoryPolicy.key(it.subject) }.distinct().size == records.size)
+        records.forEach {
+            MemoryPolicy.validate(it.subject, it.value)
+            require(it.id > 0 && it.created >= 0 && it.updated >= it.created)
+            require(it.source.length <= 40)
+        }
+        transaction { db ->
+            db.delete("memory", null, null)
+            records.forEach { item ->
+                val subject = MemoryPolicy.key(item.subject)
+                db.insertOrThrow("memory", null, ContentValues().apply {
+                    put("id", item.id); put("category", item.category.name); put("subject", subject)
+                    put("value", cipher.encrypt(item.value.trim(), subject))
+                    put("created", item.created); put("updated", item.updated)
+                    put("source", item.source.take(40)); put("sensitivity", "private")
+                    put("external_sharing", 0)
+                })
+            }
         }
     }
 

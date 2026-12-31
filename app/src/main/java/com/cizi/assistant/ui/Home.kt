@@ -103,6 +103,7 @@ fun MainActivity.home(){
     }),14,sub,gap=6)
     style(hero,hero.background)
     hero.setOnClickListener { state.day=date;open(Screen.PLANNER) }
+    weatherContextCard(page,date)
     if(today.isNotEmpty()) heading(R.string.upcoming)
     today.take(3).forEach { task ->
         val item=row(gap=12)
@@ -118,7 +119,7 @@ fun MainActivity.home(){
     label(page,s(when(next){0->R.string.focus;1->R.string.prep;else->R.string.reviewed}),16,sub,gap=8)
     action(page,R.string.view){open(Screen.INSIGHTS)}
     heading(R.string.tools)
-    listOf(Screen.MAIL,Screen.MEMORY,Screen.TRAVEL,Screen.ANALYTICS).chunked(2).forEach { pair ->
+    listOf(Screen.MAIL,Screen.MEMORY,Screen.TRAVEL,Screen.WEATHER,Screen.ANALYTICS).chunked(2).forEach { pair ->
         val line=row(gap=8,stack=wide)
         pair.forEachIndexed { i,dest->
             action(line,titles[dest.ordinal],false,8*i){open(dest)}.apply {

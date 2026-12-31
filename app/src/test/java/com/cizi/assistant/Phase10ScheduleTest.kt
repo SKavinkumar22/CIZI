@@ -44,6 +44,20 @@ class Phase10ScheduleTest {
         assertEquals(instant(monday.plusDays(7),7),AlertScheduler.nextAlarm(alarm,instant(monday.plusDays(4),8)))
     }
 
+    @Test fun missedOneShotAlarmDoesNotRollOverToTheNextDay() {
+        val monday = LocalDate.of(2026,12,28)
+        val oneShot = Alarm(420, "Synthetic", true, 10, 0)
+        assertEquals(instant(monday,7), AlertScheduler.nextAlarm(oneShot, instant(monday,6)))
+        assertNull(AlertScheduler.nextAlarm(oneShot, instant(monday,8)))
+    }
+    @Test fun rebootRecoverySelectsOnlyTheLatestRecentMissedOccurrence() {
+        val now = instant(LocalDate.of(2026,12,31),12)
+        val dueTimes = listOf(now - 50 * 60_000L, now - 4 * 60_000L, now + 60_000L)
+        assertEquals(now - 4 * 60_000L,
+            com.cizi.assistant.alerts.MissedAlertRecovery.latestRecent(dueTimes, now))
+        assertNull(com.cizi.assistant.alerts.MissedAlertRecovery.latestRecent(listOf(now - 31 * 60_000L), now))
+        assertNull(com.cizi.assistant.alerts.MissedAlertRecovery.latestRecent(listOf(now + 1_000L), now))
+    }
     @Test fun installedPlanSurvivesDayNavigationAndOccurrenceCompletion() {
         val monday=LocalDate.of(2026,12,28)
         val task=Task("Synthetic",600,Rank.NORMAL,id=1,startDate=monday,repeatDays=127)

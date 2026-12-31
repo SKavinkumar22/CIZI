@@ -92,6 +92,7 @@ fun MainActivity.editor(alarm:Boolean, index:Int?=null) {
                     if(index==null) state.alarms.add(saved) else state.alarms[index]=saved
                     runCatching { AlertScheduler.alarm(this,saved) }
                     requestAlertPermissionIfNeeded()
+                    requestExactAlarmAccessIfNeeded()
                     modal.dismiss();render(true)
                 } else {
                     modal.getButton(-1).isEnabled=true
@@ -106,7 +107,10 @@ fun MainActivity.editor(alarm:Boolean, index:Int?=null) {
                     val saved=result.getOrThrow()
                     state.putPlannedTask(saved)
                     runCatching { AlertScheduler.task(this,saved) }
-                    if(saved.remindBefore>0) requestAlertPermissionIfNeeded()
+                    if(saved.remindBefore>0) {
+                        requestAlertPermissionIfNeeded()
+                        requestExactAlarmAccessIfNeeded()
+                    }
                     modal.dismiss();render(true)
                 } else {
                     modal.getButton(-1).isEnabled=true
@@ -159,6 +163,7 @@ fun MainActivity.planner(){
     icon(dates,R.drawable.ic_next,R.string.next){change(1)}
     if(state.day!=LocalDate.now()) action(page,R.string.today){state.day=LocalDate.now();render()}
     val list=state.schedule()
+    weatherContextCard(page,state.day)
     val refresh=progress(list)
     action(page,R.string.add,true,14){editor(false)}
     label(page,s(R.string.local_schedule_note),13,sub,gap=12)
@@ -251,6 +256,8 @@ fun MainActivity.insights(){
         label(info,s(R.string.days,data.values.count { day->day.any { it.done } }),14,accentColor,gap=4,center=wide)
     }
     label(stats,s(R.string.untracked),14,sub,gap=10)
+    weatherContextCard(page,LocalDate.now())
+    proactiveScheduleCard(page,LocalDate.now())
     heading(R.string.ai)
     val savedAdvice=PlanAdvice.from(state.scheduleAt(LocalDate.now()),
         state.scheduleAt(LocalDate.now().plusDays(1)),LocalTime.now().let { it.hour*60+it.minute })

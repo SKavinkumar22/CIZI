@@ -1,106 +1,96 @@
 # CIZI for Android
 
-**A privacy-conscious personal companion for Android.** CIZI combines a local planner, reminders, alarms, personal memory, and an optional AI conversation behind a dark violet visual identity.
+CIZI is a privacy-conscious Android personal assistant with a native dark-violet interface. This repository contains the neutral-identity Android application source and automated tests. It is a development snapshot; it is not a production-signed or reliability-certified release.
 
-> **Status: Phase 10 release candidate (debug build).** This is a development project, not a production release. Some integrations are mock-only or device-dependent; see the verification and limitations below.
+## Included functionality
 
-## Why CIZI
-
-Personal assistants often send more context than a request needs, while reminders and personal planning should remain useful without an AI service. CIZI keeps deterministic planning, alarms, memory, and suggestions on-device. Online conversation is a separate, explicit choice; Gmail in this build is sample data only.
-
-## Capabilities and status
-
-| Area | Current implementation | Verification status |
-| --- | --- | --- |
-| Conversation | Local planner and alarm commands, clarification, explicit destructive confirmation, optional Gemini path | Local command flows exercised with synthetic device data; no live Gemini request in final validation |
-| Planner | Persistent activities, date/time, recurring patterns, completion, preparation reminders | JVM suite and device instrumentation passed |
-| Alarms | Native Android scheduling, enable/cancel, repeat settings, notification delivery | Synthetic create/cancel and duplicate checks passed; reboot delivery not physically verified |
-| Personal memory | Local SQLite records; memory values encrypted with Android Keystore AES-GCM | JVM and isolated device persistence checks passed |
-| Proactive assistance | Local schedule summaries, preparation reminders, deterministic suggestions | Automated and synthetic device checks passed |
-| Gmail | Mock inbox, local classification, summary/actions and opt-in briefing schedule UI | Mock-only; no OAuth authorization or live email access |
-| Voice | Android TTS preferences and English/Tamil selection; native speech-recognition integration | Voice output was physically evaluated in the earlier acceptance stage; this final automated run does not establish audible quality. Recognition may depend on the installed service and is not certified offline. |
-| Travel | User-initiated external navigation link | No live route, traffic, weather or GPS refresh |
+| Area | In this source snapshot | Validation status / limitation |
+|---|---|---|
+| Conversation | Local Only is the default; explicit consent gates Gemini requests. Deterministic planner, alarm, weather and memory intents avoid unnecessary AI calls. | Unit-tested. No live Gemini request is claimed by this publication check. Unpaid Gemini terms and possible project charges require review before online use. |
+| Personal memory | Local create, search, category filtering, edit/delete and persistence; sensitive-data checks and encrypted memory values. | Unit tests included. Subject/category metadata remains readable in the local database. Heuristic sensitive-data and intent detection cannot catch every case. |
+| Planner | Persistent activities, recurring schedules, completion, reminders, summaries and local suggestions. | Unit-tested; Android scheduling still depends on OS policy. |
+| Alarms and proactive assistance | Native scheduling, notifications, preparation reminders, briefing schedules and reboot-recovery code. | Automated tests included. **Locked-screen alarm delivery after reboot remains incomplete**; see Known limitations. |
+| English and Tamil voice | Native Android TTS preferences and system speech recognition integration. | Voice inventory and recognition behavior depend on installed Android services. Recognition may use an external provider; offline behavior and language accuracy are not guaranteed. Software callbacks do not prove audibility. |
+| Weather and location | Consent-gated, user-triggered Open-Meteo geocoding/forecast client, cached forecasts, one-shot location selection and reverse-geocoding boundary. | Code and mock tests included. No current forecast accuracy or device GPS result is certified by this publication. Weather requests are off until the user opts in. |
+| Travel | User-triggered Geoapify search, reverse geocoding and driving, motorcycle and walking route requests; credential storage uses Android Keystore. | Provider tests included. No live route is certified here. Live traffic incidents are not included; transit is explicitly approximated. An API key and in-app consent are required. |
+| Gmail | Gmail read-only OAuth boundary, bounded message metadata/snippet retrieval, classification, summaries, action extraction, and local 07:00/14:00/21:00 briefing scheduling. | **Live account authorization and real inbox retrieval are incomplete.** Mock data is not a real inbox. Google Cloud OAuth setup and owner consent are required. |
+| Encrypted backup | User-selected export/restore of supported personal data using a passphrase, AES-GCM and PBKDF2-HMAC-SHA256; credentials and provider consent are excluded. | Synthetic codec/document round-trip tests included. User must safeguard the passphrase; it cannot be recovered. |
+| UI | Native XML Views and the Dark Classic Aura visual system, with English/Tamil resources. | Source and UI smoke checks included; device-specific accessibility and performance still require physical acceptance. |
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    UI[Native Android Views] --> State[Conversation and screen state]
-    State --> Commands[Deterministic command parser]
-    Commands --> Planner[Planner repository]
-    Commands --> Alarms[Alarm repository and AlarmManager]
-    UI --> Memory[Memory repository]
-    Memory --> SQLite[(Private SQLite database)]
-    Memory --> Keystore[Android Keystore AES-GCM]
-    Planner --> SQLite
-    Alarms --> SQLite
-    Planner --> Local[Local insights and reminders]
-    GmailUI[Gmail mock interface] --> Mail[Mockable read-only mail boundary]
-    Mail --> Briefings[Opt-in local briefing scheduler]
-    State -. explicit online consent .-> Gemini[Gemini client]
+    UI[Native Views] --> Conversation[Conversation and screen state]
+    Conversation --> Local[Local intent and confirmation policy]
+    Local --> Planner[Planner repository]
+    Local --> Alarm[Alarm repository and AlarmManager]
+    Local --> Memory[Memory repository]
+    Memory --> DB[(App-private SQLite)]
+    Memory --> KS[Android Keystore]
+    UI --> Weather[Consent-gated Open-Meteo client]
+    UI --> Location[One-shot Android location]
+    UI --> Travel[Consent-gated Geoapify client]
+    UI --> Gmail[Read-only Gmail boundary]
+    Gmail --> Briefing[Local briefing scheduler]
+    Conversation -. explicit online consent .-> Gemini[Gemini client]
+    Backup[User-selected encrypted backup] --> DB
 ```
 
-## Technology
+Deterministic local operations are handled before any optional Gemini request. The Gmail boundary requests only the `gmail.readonly` scope. No service credential or OAuth token belongs in source control. Local app data is private to Android application storage; user-controlled backup archives are encrypted separately with a passphrase.
 
-- Kotlin, native Android XML Views, Android SDK 36; minimum Android API 29.
-- Java 17 toolchain and Gradle Wrapper.
-- AndroidX Activity, SQLite, Android Keystore, AlarmManager, notifications and platform speech services.
-- JVM tests use JUnit 4. Android device checks use the project's custom instrumentation runner.
-- No large bundled AI or speech model. The debug APK is about 6.45 MB.
+## Build and test
+
+Requirements: Windows or a compatible host, JDK 17, Android SDK platform/build-tools 36, and accepted Android SDK licenses. The app has minimum SDK 29. Build outputs are directed to the OS temporary directory to reduce OneDrive file-lock issues.
+
+```powershell
+.\gradlew.bat -I gradle\phase9-output.init.gradle :app:testPersonalDebugUnitTest :app:testDevDebugUnitTest --rerun-tasks --offline --console=plain
+.\gradlew.bat -I gradle\phase9-output.init.gradle :app:lintPersonalDebug :app:lintDevDebug :app:assemblePersonalDebug :app:assembleDevDebug :app:assembleDevDebugAndroidTest --offline --console=plain
+```
+
+The `personal` flavor uses `com.cizi.assistant`; the isolated `dev` flavor uses `com.cizi.assistant.dev`. Android instrumentation is disabled for the personal flavor because Android's test runner may uninstall its target. The custom device runner also refuses to run unless its target is exactly the `.dev` package. Use only synthetic data with the dev flavor.
+
+### Local provider setup
+
+- **Gemini:** configure a key locally in the app, review applicable Google AI service terms and project billing status, then explicitly opt in for online conversation. This repository contains no key. Do not send personal, confidential or sensitive content unless the applicable service terms permit it.
+- **Weather:** read current [Open-Meteo API terms](https://open-meteo.com/en/terms) and provide the required CC BY 4.0 attribution. The free API is non-commercial and has request limits/no uptime guarantee. A city search or refresh sends that city or selected coordinates only after in-app consent and user action. No background refresh is started.
+- **Travel:** enter a Geoapify key directly in the app and opt in before searching or calculating a route. The provider receives the entered search text or selected route coordinates. Free-tier limits and terms can change. The key is protected with Android Keystore on device; never commit it.
+- **Gmail:** configure a Google Cloud project, enable Gmail API, create an Android OAuth client matching the package and signing certificate, configure consent/test users and satisfy Google restricted-scope/user-data requirements. Then complete consent on device. The checked-in code does not include client credentials, and no live OAuth/inbox validation is claimed.
 
 ## Privacy and security
 
-- Local Only is the default for new conversations. Online Gemini use requires an explicit mode choice and consent. Changing modes does not send earlier local messages.
-- Planner, alarm and memory operations are local. Memory values are encrypted; subject/category metadata remains readable to the app database reader and is not encrypted in this version.
-- App-private data is excluded from Android cloud/device backup rules. Compatible APK updates use Android app storage and preserve data.
-- The app does not continuously record audio. Speech recognition behavior depends on Android's installed recognizer; network use has not been proven absent for all recognizer providers. Avoid sensitive dictation unless the selected service's behavior is understood.
-- Gmail content is not retrieved in this build. The sample inbox is labelled mock data. No Gmail content is sent to Gemini or TTS.
-- No live Gemini or Gmail requests were made for final validation. Gemini service terms and privacy practices still apply when online mode is deliberately used; technical integration does not establish suitability for sensitive information.
-- API keys, OAuth tokens, local databases, signing keys, models, SDK state and APK outputs are excluded by Git ignore rules. Never add credentials to source or documentation.
+- Local Only is the new-conversation default. Explicit informed consent is required for online Gemini use; switching modes does not send older local turns.
+- GPS is not continuously tracked. Location is requested only from an explicit user action, subject to Android permission. External weather/travel services also require their own consent and foreground action.
+- Gmail is read-only by design. The source contains integration boundaries, not an authorized account or real email cache.
+- Encrypted backup uses a user passphrase (minimum 12 characters); the passphrase is never sent to a provider. Provider credentials and OAuth authorization are intentionally excluded from backup.
+- Memory values are encrypted at rest with Android Keystore; subject and category metadata remain readable. Local detection is heuristic, not a guarantee against storing every sensitive secret.
+- The app does not bundle a speech model. Android speech recognition may transmit audio/transcripts according to the selected recognition service; Local Only chat mode does not by itself prove recognizer traffic is offline.
+- No billing is enabled by this repository. Providers may impose changing limits, eligibility rules or costs; check each account and current terms.
 
-## Build and install
+## Known limitations
 
-The checked build is a **debug-signed APK**, not a production-signed package. This repository's local toolchain uses an existing init script to place generated files in the system temporary directory and avoid OneDrive build-output locks.
+1. **Alarm reliability:** a user-confirmed locked-screen synthetic alarm was not heard after a device reboot. A source correction and software rearm tests do not establish real delivery. Do not use CIZI as the sole channel for critical alarms until boot/locked-screen delivery passes physical acceptance.
+2. **Gmail:** OAuth authorization and real inbox retrieval remain unverified/incomplete. Google Cloud configuration, restricted-scope policy compliance and user consent are outstanding.
+3. **Traffic:** Geoapify route estimates do not provide verified live traffic incident coverage. Transit is an approximation. No TomTom or other live traffic provider is integrated.
+4. **Weather/location:** network responses, current forecasts, GPS permission behavior and location accuracy have not been verified in this publication run. Cached data may be stale.
+5. **Background work:** Android Doze and OEM battery policies can defer alarms/briefings. ColorOS may require user-managed battery and notification settings.
+6. **Speech:** offline recognition, English/Tamil accuracy, pronunciation quality and physical audibility vary by device services and need user/device acceptance.
+7. **Performance:** OPPO A33 sustained battery/thermal behavior and final navigation-jank targets are not certified here.
+8. **Release:** this source has no production signing key. Release signing must be created and secured by the owner; do not commit it.
 
-```powershell
-.\gradlew.bat -I gradle\phase9-output.init.gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest --rerun-tasks --offline --console=plain
-adb install -r "$env:TEMP\cizi-phase9-release-app\outputs\apk\debug\app-debug.apk"
-```
+## Verification in this publication snapshot
 
-`adb install -r` updates the compatible application without clearing its app data. For development, use the installed JDK 17 and Android SDK; the Android SDK licenses must be accepted by the developer through the official SDK tools. Do not commit `local.properties` or SDK paths.
+Fresh offline validation was run on this sanitized source tree:
 
-## Publication-variant verification — 2026-12-30
+- JVM tests: `testPersonalDebugUnitTest` **144/144 passed** and `testDevDebugUnitTest` **144/144 passed**; zero failures, errors or skips. Both tasks were run with `--rerun-tasks`.
+- Lint: completed for both debug flavors, **89 warnings and 0 errors per flavor**. Warnings are retained for follow-up rather than represented as a clean lint report.
+- Application and dev instrumentation APK assembly: successful. No instrumentation APK is generated for the personal flavor.
+- Personal debug APK: 8,626,458 bytes; SHA-256 `E9DE718F53C4AAF8F1FB784E5CE2ABAB018AA9D3DE51CDAA04FCCE3850F72FE9`.
+- Isolated dev debug APK: 8,626,486 bytes; SHA-256 `C51B7AEC66A400DB5A0B44BC0D4E9375E9B036FA5404AF1E75112EC5B44D56D1`.
+- Dev instrumentation APK: 163,020 bytes; SHA-256 `29DB12B99D997AD073D686068CDFBC2DE7247141848041B15CB0D285AC66E0D3`.
+- All three APKs passed `zipalign -c 4` and `apksigner verify`. They are debug-signed, not production-signed. APKs are build artifacts and are not committed.
 
-- The clean neutral-package source variant (`com.cizi.assistant`) ran a forced Gradle pass: **106 JVM tests passed; 0 failures, 0 errors, 0 skipped**. `lintDebug`, `assembleDebug`, and `assembleDebugAndroidTest` succeeded; lint reported 40 findings.
-- Debug APK: 6,448,881 bytes, SHA-256 `9A2AD365E6CBFC4FE86558ED511D6316A0929B75EA6ED6D32CF176A97199E581`. `zipalign` and `apksigner verify` passed. The APK is debug-signed and was not committed or installed over the personal app.
-- The neutral-package instrumentation APK compiled. Physical acceptance is not claimed for this separate package.
-- The source changes cover natural task wording, safe future-task deletion after confirmation, invalid-date clarification, and corresponding unit/device regression cases. The published `phase-10-rc1` checkpoint remains preserved; a local `phase-10-rc2` descendant is prepared. No remote push was made.
+Automated validation does not establish live Gmail authorization, current weather accuracy, GPS behavior, live route accuracy, physical speech quality, locked-screen alarm delivery or reboot recovery.
+## License
 
-### Device instrumentation command
-
-With a device authorized and USB debugging enabled, build/install the neutral package separately and invoke its custom runner:
-
-```powershell
-adb install -r "$env:TEMP\cizi-phase9-release-app\outputs\apk\debug\app-debug.apk"
-adb install -r "$env:TEMP\cizi-phase9-release-app\outputs\apk\androidTest\debug\app-debug-androidTest.apk"
-adb shell am instrument -w -r com.cizi.assistant.test/com.cizi.assistant.memory.MemoryDeviceChecks
-```
-## Known limitations and release work
-
-- Live Gmail requires enabling the Gmail API, configuring OAuth consent and an Android OAuth client for the package/signing certificate, then adding a user-authorized `gmail.readonly` flow and protected token lifecycle. Windows desktop OAuth files/tokens are not reused.
-- Briefings use Android inexact scheduling and may be deferred by Doze, permission state or ColorOS background restrictions. Exact alarms and notifications are subject to OS policy. Physical reboot recovery and long-duration delivery remain to be checked.
-- Offline speech recognition is not verified across installed recognition services. English/Tamil transcription accuracy and microphone permission/cancellation acceptance remain device/user-dependent. TTS callbacks describe software state, not physical audibility.
-- The related primary-app navigation sample measured 6.25% jank, above the 5% target. Memory list performance, offscreen animation suspension, prolonged battery/thermal behavior and ColorOS background execution need further measurement.
-- The Gemini SDK/service terms and network privacy controls require review before sensitive use. No automated heuristic can guarantee detection of every sensitive memory instruction.
-- Release signing still needs an owner-created production keystore and secure CI/local secret handling. The current APK is debug-signed.
-- No project license is assigned. Review the licenses of Android Gradle Plugin, Kotlin, AndroidX Activity and JUnit before redistributing.
-
-## Repository publication
-
-The repository remote is the owner-created private GitHub remote. The sanitized snapshot keeps an independent local history. RC1 remains preserved; the corrected RC2 commit and tag are local only. No push was made. Do not paste tokens into chat; publish with normal authenticated Git commands after reviewing this snapshot.
-
-The README intentionally omits screenshots from the personal device: its available capture included a personal home-screen wallpaper and status area. Add new screenshots only from synthetic app data and after checking the complete image for personal information.
-
-## Project license
-
-No license has been selected. All rights remain with the respective authors unless a license is added by the project owner.
+No project license has been selected. Do not assume permission to redistribute outside the repository's owner-approved use. Review dependency licenses and select a project license before broader distribution.

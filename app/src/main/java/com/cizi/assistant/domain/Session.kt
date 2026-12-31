@@ -5,7 +5,7 @@ import com.cizi.assistant.voice.Phase
 import com.cizi.assistant.notifications.Decision
 import java.time.LocalDate
 
-enum class Screen { HOME, PLANNER, INSIGHTS, ALARMS, SETTINGS, CHAT, MAIL, MEMORY, TRAVEL, ANALYTICS }
+enum class Screen { HOME, PLANNER, INSIGHTS, ALARMS, SETTINGS, CHAT, MAIL, MEMORY, TRAVEL, ANALYTICS, WEATHER }
 enum class Rank { HIGH, NORMAL, LOW }
 data class Task(val title: String, val minute: Int, val rank: Rank, var done: Boolean = false,
     val id: Long = 0, val startDate: LocalDate? = null, val repeatDays: Int = 0,

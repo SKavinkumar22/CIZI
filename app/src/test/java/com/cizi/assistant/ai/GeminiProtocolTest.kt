@@ -7,11 +7,11 @@ import org.junit.Test
 
 class GeminiProtocolTest {
     @Test fun requestUsesEscapedJsonAndCentralizedPersona() {
-        val payload = GeminiProtocol.requestJson(listOf(ChatTurn("user", "Hello \"CIZI\"\\!")), "SampleUser")
+        val payload = GeminiProtocol.requestJson(listOf(ChatTurn("user", "Hello \"CIZI\"\\!")), "Alex")
         val parsed = Json.parse(payload) as Map<*, *>
         val system = ((parsed["systemInstruction"] as Map<*, *>)["parts"] as List<*>)
             .first() as Map<*, *>
-        assertTrue(system["text"].toString().contains("SampleUser"))
+        assertTrue(system["text"].toString().contains("Alex"))
         val contents = parsed["contents"] as List<*>
         val turn = contents.single() as Map<*, *>
         assertEquals("Hello \"CIZI\"\\!", (((turn["parts"] as List<*>).single() as Map<*, *>) ["text"]))
@@ -33,8 +33,8 @@ class GeminiProtocolTest {
     }
 
     @Test fun responseTextIsParsedAndBounded() {
-        val result = GeminiProtocol.response(200, """{"candidates":[{"content":{"parts":[{"text":"Hello SampleUser"}]},"finishReason":"STOP"}]}""")
-        assertEquals(AiResult.Success("Hello SampleUser"), result)
+        val result = GeminiProtocol.response(200, """{"candidates":[{"content":{"parts":[{"text":"Hello Alex"}]},"finishReason":"STOP"}]}""")
+        assertEquals(AiResult.Success("Hello Alex"), result)
     }
 
     @Test fun safetyBlockIsNotPresentedAsAnAnswer() {
@@ -79,7 +79,7 @@ class GeminiProtocolTest {
             listOf(ChatTurn("user",GeminiProtocol.SYNTHETIC_TEST_PROMPT)),GeminiProtocol.SYNTHETIC_TEST_NAME)
         assertTrue(payload.contains(GeminiProtocol.SYNTHETIC_TEST_PROMPT))
         assertTrue(payload.contains(GeminiProtocol.SYNTHETIC_TEST_NAME))
-        assertFalse(payload.contains("SampleUser"))
+        assertFalse(payload.contains("Alex"))
     }
 
     @Test fun onlyForegroundGeminiNetworkingIsPermitted() {
@@ -98,9 +98,9 @@ class GeminiProtocolTest {
         assertEquals("Hello", session.messages.last().text)
         assertTrue(session.messages.last().mine)
         session.waiting = true
-        session.finish("Hi SampleUser")
+        session.finish("Hi Alex")
         assertFalse(session.error)
-        assertEquals("Hi SampleUser", session.messages.last().text)
+        assertEquals("Hi Alex", session.messages.last().text)
         assertFalse(session.messages.last().mine)
     }
 
